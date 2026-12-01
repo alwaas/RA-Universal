@@ -2124,9 +2124,9 @@ function AdminDashboardContent() {
                         <td className="py-3 px-4 whitespace-nowrap text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <Link
-                              href="/admin?tab=quotations"
+                              href={`/admin?tab=quotations&enquiryId=${enq.id}`}
                               className="px-2 py-1 text-[11px] font-semibold text-brand-primary bg-amber-50 hover:bg-amber-100 rounded border border-amber-300 transition-colors flex items-center gap-1"
-                              title="Create Wholesale Quotation"
+                              title="Create Wholesale Quotation from this Enquiry"
                             >
                               <FileText className="w-3 h-3" />
                               <span>Quote</span>

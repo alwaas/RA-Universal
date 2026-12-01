@@ -373,5 +373,81 @@
     "passwordHash": "$2a$12$fddOERJhMOKhBUpdGuhtYO49b/URbzhtDis8etwcKKcvxhV1bwP0q",
     "role": "customer",
     "createdAt": "2026-11-18T07:51:01.475Z"
+  },
+  {
+    "id": "user-1796105774667",
+    "fullName": "Meera Sen",
+    "phone": "7188410601",
+    "email": "meera_1796105774062@example.com",
+    "passwordHash": "$2a$12$.jt.nso0RehcsupOzrXI5ezkDi7/EJ5P5cq420GmG6GZuunIEh2qi",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:16:14.667Z",
+    "addressCity": "Varanasi",
+    "addressPincode": "221001"
+  },
+  {
+    "id": "user-1796105781007",
+    "fullName": "QA Test User",
+    "phone": "9323570347",
+    "passwordHash": "$2a$12$pKFCpDwCHjgTGyndIQKVL.ZtO5IvIRnXa4s2nIobDNcQdn3.fgzLa",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:16:21.007Z"
+  },
+  {
+    "id": "user-1796105888842",
+    "fullName": "Meera Sen",
+    "phone": "7832298400",
+    "email": "meera_1796105888218@example.com",
+    "passwordHash": "$2a$12$.cVhXW6OaRd5JWw2LKcFLOx3HAE171FxAMOu6lOfLErsznAUFosem",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:18:08.843Z",
+    "addressCity": "Varanasi",
+    "addressPincode": "221001"
+  },
+  {
+    "id": "user-1796105894494",
+    "fullName": "QA Test User",
+    "phone": "9670220762",
+    "passwordHash": "$2a$12$/6wzW1ht5RUCs.Oj2F4Xou2YIp3/eQr0zXJsaCzO0Ou.DKeMMwywC",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:18:14.494Z"
+  },
+  {
+    "id": "user-1796107024499",
+    "fullName": "Meera Sen",
+    "phone": "7496075416",
+    "email": "meera_1796107023623@example.com",
+    "passwordHash": "$2a$12$T.SOeZRI3Xc8irbnbFfxbeEOwNUEEf.EGD9baBylh.LCXBcgLhMWK",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:37:04.499Z",
+    "addressCity": "Varanasi",
+    "addressPincode": "221001"
+  },
+  {
+    "id": "user-1796107037775",
+    "fullName": "QA Test User",
+    "phone": "9642807619",
+    "passwordHash": "$2a$12$aHBm6HmHCA5RugX997PSluXzp5e3ghLIGg0kQUxY2g4cPLUlowIsS",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:37:17.775Z"
+  },
+  {
+    "id": "user-1796107135782",
+    "fullName": "Meera Sen",
+    "phone": "7857344072",
+    "email": "meera_1796107134864@example.com",
+    "passwordHash": "$2a$12$kYV4LQ5KmOS5wzGcu25HUu3D3qU67XFiZ3vJAnalsW7drr26Sl4MK",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:38:55.782Z",
+    "addressCity": "Varanasi",
+    "addressPincode": "221001"
+  },
+  {
+    "id": "user-1796107148862",
+    "fullName": "QA Test User",
+    "phone": "9658613232",
+    "passwordHash": "$2a$12$qffn5BBJs7f6nw0MYh28iufR/mgLNtRLz16MWM3k1tsmaudQEsie.",
+    "role": "customer",
+    "createdAt": "2026-12-01T06:39:08.862Z"
   }
 ]

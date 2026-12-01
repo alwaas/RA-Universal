@@ -1,5 +1,17 @@
 [
   {
+    "code": "RAFIRST",
+    "title": "First Order",
+    "description": "Only Applicable Of New User's First Order Minimum Amount @499 Order.",
+    "discountType": "flat",
+    "discountValue": 79,
+    "minOrderAmount": 499,
+    "isActive": true,
+    "id": "cpn-1795007472844",
+    "usedCount": 0,
+    "createdAt": "2026-11-18T13:11:12.844Z"
+  },
+  {
     "id": "cpn-firstfree",
     "code": "FIRSTFREE",
     "title": "First Order Free Delivery",

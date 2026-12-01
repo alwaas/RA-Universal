@@ -1,9 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Printer, X, Download } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import type { Order } from "@/types";
+import { calculateGstBreakdown, getProductHSN } from "@/lib/pricing/wholesale";
+import type { Order, StoreSettings } from "@/types";
 
 interface AmazonInvoiceProps {
   orders: Order[];
@@ -51,6 +52,19 @@ function numberToWords(amount: number): string {
 }
 
 export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose }) => {
+  const [settings, setSettings] = useState<StoreSettings | null>(null);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && json.data) {
+          setSettings(json.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handlePrint = () => {
     window.print();
   };
@@ -107,11 +121,19 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
             year: "numeric",
           });
 
-          // Tax breakdown (5% GST for Handloom Apparel)
-          const totalTaxable = Math.round((order.totalAmount / 1.05) * 100) / 100;
-          const totalGst = Math.round((order.totalAmount - totalTaxable) * 100) / 100;
-          const cgst = Math.round((totalGst / 2) * 100) / 100;
-          const sgst = totalGst - cgst;
+          const gstRate = settings?.gstRate ?? 5;
+          const supplierState = settings?.storeState || "Uttar Pradesh";
+          const gstCalc = calculateGstBreakdown(
+            order.totalAmount,
+            gstRate,
+            order.shippingState,
+            supplierState,
+            true
+          );
+          const totalTaxable = gstCalc.taxableValue;
+          const cgst = gstCalc.cgstAmount;
+          const sgst = gstCalc.sgstAmount;
+          const igst = gstCalc.igstAmount;
 
           return (
             <div
@@ -128,7 +150,7 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
               <div className="border-b-2 border-neutral-800 pb-3 flex justify-between items-start">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-neutral-900 font-serif">
-                    RA HERITAGE WEAVES
+                    {(settings?.storeName || "RA HERITAGE WEAVES").toUpperCase()}
                   </h1>
                   <p className="text-[11px] font-semibold text-neutral-600 mt-0.5 uppercase tracking-wider">
                     Tax Invoice / Bill of Supply / Cash Memorandum
@@ -139,7 +161,9 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
                   <span className="inline-block px-2 py-0.5 border border-neutral-800 font-mono font-bold text-[11px] uppercase">
                     A4 TAX INVOICE
                   </span>
-                  <p className="text-[10px] text-neutral-500 mt-1">GST Compliant Invoice</p>
+                  <p className="text-[10px] text-neutral-500 mt-1">
+                    {order.buyerGstin ? "B2B Tax Credit Invoice" : "GST Compliant Invoice"}
+                  </p>
                 </div>
               </div>
 
@@ -148,23 +172,37 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
                 {/* Left: Sold By */}
                 <div>
                   <h3 className="font-bold text-neutral-900 uppercase text-[11px] mb-1">Sold By:</h3>
-                  <p className="font-semibold text-neutral-800">RA Heritage Weaves Pvt. Ltd.</p>
-                  <p className="text-neutral-600">Handloom Artisan Complex, Chowk</p>
-                  <p className="text-neutral-600">Varanasi, Uttar Pradesh - 221001, IN</p>
+                  <p className="font-semibold text-neutral-800">
+                    {settings?.legalName || "RA Heritage Weaves Pvt. Ltd."}
+                  </p>
+                  <p className="text-neutral-600">
+                    {settings?.storeAddress || "Handloom Artisan Complex, Chowk, Varanasi, UP - 221001"}
+                  </p>
                   <p className="mt-1 text-neutral-800 font-medium">
-                    <span className="font-bold">PAN No:</span> AAAFR1234A
+                    <span className="font-bold">PAN No:</span> {settings?.pan || "AAAFR1234A"}
                   </p>
                   <p className="text-neutral-800 font-medium">
-                    <span className="font-bold">GST Registration No:</span> 09AAAFR1234A1Z5
+                    <span className="font-bold">GST Registration No:</span>{" "}
+                    {settings?.gstin || "09AAAFR1234A1Z5"}
                   </p>
                 </div>
 
                 {/* Right: Billing & Shipping Address */}
                 <div className="text-right">
                   <h3 className="font-bold text-neutral-900 uppercase text-[11px] mb-1">
-                    Billing & Shipping Address:
+                    Billing &amp; Shipping Address:
                   </h3>
-                  <p className="font-bold text-neutral-900">{order.customerName || "Valued Customer"}</p>
+                  {order.buyerBusinessName && (
+                    <p className="font-bold text-neutral-900">{order.buyerBusinessName}</p>
+                  )}
+                  <p className={order.buyerBusinessName ? "text-neutral-800 font-semibold" : "font-bold text-neutral-900"}>
+                    {order.buyerBusinessName ? `Attn: ${order.customerName || "Buyer"}` : order.customerName || "Valued Customer"}
+                  </p>
+                  {order.buyerGstin && (
+                    <p className="text-neutral-900 font-mono font-bold text-[11px]">
+                      Buyer GSTIN: {order.buyerGstin}
+                    </p>
+                  )}
                   <p className="text-neutral-700">
                     {typeof order.shippingAddress === "object" && order.shippingAddress !== null
                       ? Object.values(order.shippingAddress).filter((v) => typeof v === "string").join(", ")
@@ -182,7 +220,7 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
                     </p>
                   )}
                   <p className="text-neutral-500 text-[10px] mt-1">
-                    State/UT Code: {order.shippingState?.toLowerCase().includes("bengal") ? "19" : order.shippingState?.toLowerCase().includes("maharashtra") ? "27" : "09"}
+                    State/UT Code: {gstCalc.stateCode} ({gstCalc.isInterState ? "Inter-State IGST" : "Intra-State"})
                   </p>
                 </div>
               </div>
@@ -231,9 +269,10 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
                       const itemMrp = item.mrp || item.sellingPrice;
                       const lineDiscount = Math.max(0, (itemMrp - item.sellingPrice) * item.quantity);
                       const lineTotal = item.sellingPrice * item.quantity;
-                      const lineTaxable = Math.round((lineTotal / 1.05) * 100) / 100;
-                      const lineGst = Math.round((lineTotal - lineTaxable) * 100) / 100;
-                      const hsn = item.sku?.startsWith("RA-GAM") ? "5208" : "6214";
+                      const itemGstCalc = calculateGstBreakdown(lineTotal, gstRate, order.shippingState, supplierState, true);
+                      const lineTaxable = itemGstCalc.taxableValue;
+                      const lineGst = itemGstCalc.gstAmount;
+                      const hsn = getProductHSN(item.sku);
 
                       return (
                         <tr key={idx} className="hover:bg-neutral-50/50">
@@ -299,17 +338,30 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
                     <span>Total Taxable Value:</span>
                     <span className="font-mono">₹{totalTaxable.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-neutral-600">
-                    <span>CGST (2.5%):</span>
-                    <span className="font-mono">₹{cgst.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-neutral-600">
-                    <span>SGST / UTGST (2.5%):</span>
-                    <span className="font-mono">₹{sgst.toFixed(2)}</span>
-                  </div>
+                  {gstCalc.isInterState ? (
+                    <div className="flex justify-between text-neutral-600">
+                      <span>IGST ({gstRate}% Inter-State):</span>
+                      <span className="font-mono">₹{igst.toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-neutral-600">
+                        <span>CGST ({gstRate / 2}%):</span>
+                        <span className="font-mono">₹{cgst.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-neutral-600">
+                        <span>SGST / UTGST ({gstRate / 2}%):</span>
+                        <span className="font-mono">₹{sgst.toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between text-neutral-600">
                     <span>Shipping / Delivery Charges:</span>
-                    <span className="font-semibold text-green-700 uppercase text-[10px]">FREE</span>
+                    {order.shippingFee && order.shippingFee > 0 ? (
+                      <span className="font-mono">₹{order.shippingFee.toFixed(2)}</span>
+                    ) : (
+                      <span className="font-semibold text-green-700 uppercase text-[10px]">FREE</span>
+                    )}
                   </div>
                   <div className="border-t-2 border-neutral-800 pt-1.5 flex justify-between text-sm font-bold text-neutral-900">
                     <span>Grand Total:</span>
@@ -321,13 +373,18 @@ export const AmazonInvoice: React.FC<AmazonInvoiceProps> = ({ orders, onClose })
               {/* Footer & Signature */}
               <div className="pt-6 mt-4 border-t border-neutral-200 flex justify-between items-end text-[10px] text-neutral-500">
                 <div>
-                  <p className="font-semibold text-neutral-700">Customer Support: support@rauniversal.in | +91 7388553867</p>
+                  <p className="font-semibold text-neutral-700">
+                    Customer Support: {settings?.storeEmail || "care@rauniversal.in"} |{" "}
+                    {settings?.storePhone || "+91 93351 59036"}
+                  </p>
                   <p className="mt-0.5">This is a computer-generated tax invoice and requires no physical seal.</p>
                 </div>
                 <div className="text-right">
                   <div className="h-10 border-b border-dashed border-neutral-400 w-44 mb-1"></div>
                   <p className="font-bold text-neutral-800">Authorized Signatory</p>
-                  <p className="text-[9px] text-neutral-500">RA Heritage Weaves Pvt. Ltd.</p>
+                  <p className="text-[9px] text-neutral-500">
+                    {settings?.legalName || "RA Heritage Weaves Pvt. Ltd."}
+                  </p>
                 </div>
               </div>
             </div>

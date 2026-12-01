@@ -82,7 +82,11 @@ export interface CartItem {
   imageUrl: string;
   colorName?: string;
   mrp: number;
+  baseSellingPrice?: number;
   sellingPrice: number;
+  wholesaleDiscountPercent?: number;
+  wholesaleTierLabel?: string | null;
+  wholesaleTiers?: WholesaleTier[];
   quantity: number;
 }
 
@@ -122,6 +126,8 @@ export interface Order {
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
+  buyerBusinessName?: string | null;
+  buyerGstin?: string | null;
   shippingAddress: string;
   shippingCity: string;
   shippingState: string;
@@ -269,11 +275,18 @@ export interface StoreSettings {
   shippingFee: number;
   gstRate: number; // e.g. 5%
   gstin: string;
+  pan?: string;
   storeName: string;
+  legalName?: string;
   storePhone: string;
   storeEmail: string;
   whatsappNumber: string;
   storeAddress: string;
+  storeState?: string;
+  bankAccountName?: string;
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankIfsc?: string;
   announcementText: string;
 }
 
@@ -291,11 +304,21 @@ export interface AnalyticsReport {
   lowStockProducts: Product[];
 }
 
-export type QuotationStatus = "draft" | "sent" | "accepted" | "rejected" | "expired";
+export type QuotationStatus =
+  | "draft"
+  | "sent"
+  | "revision_requested"
+  | "accepted"
+  | "converted"
+  | "rejected"
+  | "expired";
+
+export type QuotationPaymentStatus = "unpaid" | "advance_submitted" | "advance_verified" | "paid";
 
 export interface QuotationItem {
   productId?: string;
   sku: string;
+  hsnCode?: string;
   title: string;
   colorName?: string | null;
   quantity: number;
@@ -320,11 +343,21 @@ export interface Quotation {
   subtotal: number;
   gstPercent: number; // e.g. 5%
   gstAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  isInterState?: boolean;
   shippingCost: number;
   totalAmount: number;
   validUntil: string;
   terms: string;
   status: QuotationStatus;
+  paymentStatus?: QuotationPaymentStatus;
+  advancePaidAmount?: number;
+  utrNumber?: string | null;
+  buyerRemarks?: string | null;
+  convertedOrderId?: string | null;
+  convertedOrderNumber?: string | null;
   adminNotes?: string | null;
   createdAt: string;
   updatedAt: string;

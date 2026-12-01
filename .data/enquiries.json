@@ -1,5 +1,19 @@
 [
   {
+    "id": "enq-1795004597237",
+    "type": "b2b",
+    "fullName": "Varanasi Weave Emporium",
+    "businessName": "VWE Retail Pvt Ltd",
+    "gstin": null,
+    "phone": "9988776655",
+    "email": "procure@vwe.example.com",
+    "estimatedVolume": "100-500",
+    "message": "Need 150 Classic Red Gamchas for summer festival bulk order",
+    "status": "new",
+    "createdAt": "2026-11-18T12:23:17.235Z",
+    "updatedAt": "2026-11-18T12:23:17.235Z"
+  },
+  {
     "id": "enq-1794909333914",
     "type": "b2b",
     "fullName": "Boutique Retailer",

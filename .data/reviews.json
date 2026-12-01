@@ -1,5 +1,41 @@
 [
   {
+    "id": "rev-1796107188852",
+    "productId": "prod-test-1796107188849",
+    "userId": null,
+    "customerName": "Radha Sharma",
+    "rating": 5,
+    "title": "Flawless Weave",
+    "comment": "The handloom texture is outstanding, soft and regal.",
+    "isVerifiedPurchase": true,
+    "isApproved": true,
+    "createdAt": "2026-12-01T06:39:48.852Z"
+  },
+  {
+    "id": "rev-1796105897505",
+    "productId": "prod-test-1796105897505",
+    "userId": null,
+    "customerName": "Radha Sharma",
+    "rating": 5,
+    "title": "Flawless Weave",
+    "comment": "The handloom texture is outstanding, soft and regal.",
+    "isVerifiedPurchase": true,
+    "isApproved": true,
+    "createdAt": "2026-12-01T06:18:17.505Z"
+  },
+  {
+    "id": "rev-1796105783946",
+    "productId": "prod-test-1796105783945",
+    "userId": null,
+    "customerName": "Radha Sharma",
+    "rating": 5,
+    "title": "Flawless Weave",
+    "comment": "The handloom texture is outstanding, soft and regal.",
+    "isVerifiedPurchase": true,
+    "isApproved": true,
+    "createdAt": "2026-12-01T06:16:23.946Z"
+  },
+  {
     "id": "rev-1794988263021",
     "productId": "prod-test-1794988263021",
     "userId": null,

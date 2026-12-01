@@ -18,6 +18,7 @@ export const CartDrawer: React.FC = () => {
     closeCart,
     removeItem,
     updateQuantity,
+    setItemQuantity,
     getTotalCount,
     getTotalMrp,
     getTotalSellingPrice,
@@ -156,7 +157,7 @@ export const CartDrawer: React.FC = () => {
                           Color: <span className="text-neutral-800">{item.colorName}</span>
                         </p>
                       )}
-                      <div className="flex items-baseline gap-2 mt-1">
+                      <div className="flex flex-wrap items-baseline gap-2 mt-1">
                         <span className="font-bold text-neutral-900">
                           {formatINR(item.sellingPrice)}
                         </span>
@@ -165,6 +166,11 @@ export const CartDrawer: React.FC = () => {
                             {formatINR(item.mrp)}
                           </span>
                         )}
+                        {item.wholesaleDiscountPercent && item.wholesaleDiscountPercent > 0 ? (
+                          <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300">
+                            B2B -{item.wholesaleDiscountPercent}%
+                          </span>
+                        ) : null}
                       </div>
                     </div>
 
@@ -177,9 +183,17 @@ export const CartDrawer: React.FC = () => {
                         >
                           <Minus className="w-3.5 h-3.5 text-neutral-600" />
                         </button>
-                        <span className="px-2.5 py-0.5 text-xs font-bold text-neutral-900">
-                          {item.quantity}
-                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          aria-label="Quantity"
+                          value={item.quantity}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            if (!isNaN(val) && val > 0) setItemQuantity(item.id, val);
+                          }}
+                          className="w-12 text-center py-0.5 text-xs font-bold text-neutral-900 focus:outline-none bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
                         <button
                           onClick={() => updateQuantity(item.id, 1)}
                           aria-label="Increase quantity"

@@ -36,6 +36,7 @@ import { RelatedProducts } from "@/components/product/RelatedProducts";
 import { BuyNowInterceptModal } from "@/components/cart/BuyNowInterceptModal";
 import { getCategoryDefinition } from "@/lib/constants/categories";
 import { formatINR } from "@/lib/formatters";
+import { getWholesaleUnitPrice } from "@/lib/pricing/wholesale";
 import type { Product, ProductColor } from "@/types";
 
 export default function ProductDetailPage({
@@ -62,6 +63,9 @@ export default function ProductDetailPage({
   const imageContainerRef = useRef<HTMLDivElement>(null);
   const [isMounted, setIsMounted] = useState(false);
   const addItem = useCartStore((state) => state.addItem);
+  const addBulkItems = useCartStore((state) => state.addBulkItems);
+  const [showBulkMatrix, setShowBulkMatrix] = useState(false);
+  const [bulkColorQtys, setBulkColorQtys] = useState<Record<string, number>>({});
   const { isInWishlist, toggleWishlist, loadWishlist, isLoaded } = useWishlistStore();
 
   useEffect(() => {
@@ -576,18 +580,132 @@ export default function ProductDetailPage({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <p className="text-[11px] text-amber-800">
                   Tax invoice with GST input credit available for registered businesses.
                 </p>
-                <Link
-                  href={`/b2b?sku=${product.sku || ""}&title=${encodeURIComponent(product.title)}&cat=${product.category}`}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-brand-primary hover:underline flex-shrink-0 ml-2"
-                >
-                  <span>Inquire Wholesale</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <button
+                    type="button"
+                    disabled={isOutOfStock}
+                    onClick={() => setShowBulkMatrix(!showBulkMatrix)}
+                    className="text-xs font-bold text-amber-900 bg-white border border-amber-400 hover:bg-amber-100 px-2.5 py-1 rounded transition-colors disabled:opacity-50"
+                  >
+                    {showBulkMatrix ? "Hide Bulk Matrix" : "Bulk Order Matrix"}
+                  </button>
+                  <Link
+                    href={`/b2b?sku=${product.sku || ""}&title=${encodeURIComponent(product.title)}&cat=${product.category}`}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-brand-primary hover:underline"
+                  >
+                    <span>Inquire Wholesale</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
+
+              {/* Multi-Color Bulk Order Matrix */}
+              {showBulkMatrix && !isOutOfStock && (
+                <div className="mt-2 pt-3 border-t border-amber-300/70 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px] text-amber-950 font-semibold">
+                    <span>Enter piece count across shades to unlock wholesale slabs:</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(product.colors.length > 0
+                      ? product.colors
+                      : [{ id: "std", name: "Standard", hexCode: "#800020" }]
+                    ).map((color) => {
+                      const val = bulkColorQtys[color.name] || 0;
+                      return (
+                        <div
+                          key={color.id}
+                          className="flex items-center justify-between bg-white border border-amber-200 rounded px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="w-3.5 h-3.5 rounded-full border border-neutral-300 flex-shrink-0"
+                              style={{ backgroundColor: color.hexCode }}
+                            />
+                            <span className="font-medium text-neutral-800">{color.name}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBulkColorQtys((prev) => ({
+                                  ...prev,
+                                  [color.name]: Math.max(0, (prev[color.name] || 0) + 10),
+                                }))
+                              }
+                              className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 rounded"
+                            >
+                              +10
+                            </button>
+                            <input
+                              type="number"
+                              min={0}
+                              placeholder="0"
+                              value={val === 0 ? "" : val}
+                              onChange={(e) =>
+                                setBulkColorQtys((prev) => ({
+                                  ...prev,
+                                  [color.name]: Math.max(0, parseInt(e.target.value || "0", 10) || 0),
+                                }))
+                              }
+                              className="w-16 px-2 py-1 text-center font-mono text-xs border border-neutral-300 rounded focus:outline-none focus:border-brand-primary"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const totalMatrixQty = Object.values(bulkColorQtys).reduce((s, q) => s + q, 0);
+                    const pricing = getWholesaleUnitPrice(
+                      product.sellingPrice,
+                      Math.max(1, totalMatrixQty),
+                      product.wholesaleTiers
+                    );
+                    const lotSubtotal = totalMatrixQty * pricing.unitPrice;
+                    return (
+                      <div className="bg-white border border-amber-300 rounded p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="text-[11px]">
+                          <p className="font-bold text-neutral-900">
+                            Lot Total: {totalMatrixQty} pcs &bull; Rate: {formatINR(pricing.unitPrice)}/pc
+                            {pricing.discountPercent > 0 && (
+                              <span className="ml-1.5 text-emerald-700">
+                                ({pricing.discountPercent}% B2B Off)
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-neutral-500">
+                            Est. Lot Value: <strong className="font-mono text-neutral-900">{formatINR(lotSubtotal)}</strong>
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          disabled={totalMatrixQty <= 0}
+                          onClick={() => {
+                            const entries = Object.entries(bulkColorQtys)
+                              .filter(([, q]) => q > 0)
+                              .map(([colorName, quantity]) => ({ colorName, quantity }));
+                            if (entries.length === 0) return;
+                            addBulkItems(product, entries);
+                            toast.success(
+                              `Added ${totalMatrixQty} pcs bulk lot (${formatINR(pricing.unitPrice)}/pc) to Bag!`
+                            );
+                          }}
+                          className="bg-brand-primary text-white text-xs font-bold"
+                        >
+                          Add Bulk Lot to Bag
+                        </Button>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
             </div>
 
             {/* Narrative */}

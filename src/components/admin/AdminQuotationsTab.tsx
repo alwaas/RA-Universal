@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
 import {
   FileText,
   Plus,
@@ -20,6 +21,7 @@ import {
   AlertCircle,
   Send,
   RefreshCw,
+  ShoppingCart,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -29,6 +31,10 @@ import { formatINR } from "@/lib/formatters";
 import type { Quotation, QuotationItem, QuotationStatus, Product } from "@/types";
 
 export function AdminQuotationsTab() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const prefillEnquiryId = searchParams.get("enquiryId");
+
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -36,9 +42,11 @@ export function AdminQuotationsTab() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [convertingId, setConvertingId] = useState<string | null>(null);
 
   // New Quotation Form state
   const [form, setForm] = useState({
+    enquiryId: null as string | null,
     customerName: "",
     businessName: "",
     gstin: "",
@@ -95,6 +103,33 @@ export function AdminQuotationsTab() {
     fetchQuotations();
     fetchProducts();
   }, []);
+
+  // Pre-fill modal automatically when arriving from B2B Enquiries "Quote" action
+  useEffect(() => {
+    if (!prefillEnquiryId) return;
+    fetch("/api/admin/enquiries")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.data)) {
+          const match = json.data.find((e: any) => e.id === prefillEnquiryId);
+          if (match) {
+            setForm((prev) => ({
+              ...prev,
+              enquiryId: match.id,
+              customerName: match.fullName || prev.customerName,
+              businessName: match.businessName || "",
+              gstin: match.gstin || "",
+              phone: match.phone || "",
+              email: match.email || "",
+              adminNotes: `From Enquiry (${match.estimatedVolume || "bulk"} pcs): ${match.message || ""}`,
+            }));
+            setIsCreateModalOpen(true);
+            toast.info(`Loaded buyer details for ${match.businessName || match.fullName}`);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [prefillEnquiryId]);
 
   const handleAddItem = () => {
     setForm({
@@ -207,6 +242,31 @@ export function AdminQuotationsTab() {
     }
   };
 
+  const handleConvertToOrder = async (quote: Quotation) => {
+    try {
+      setConvertingId(quote.id);
+      const res = await fetch(`/api/admin/quotations/${quote.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "convert_to_order" }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data?.order) {
+        toast.success(
+          `Converted #${quote.quoteNumber} into Active Order #${json.data.order.orderNumber}!`
+        );
+        await fetchQuotations(true);
+        router.push("/admin?tab=orders");
+      } else {
+        toast.error(json.error?.message || "Failed to convert quotation to order");
+      }
+    } catch {
+      toast.error("Network error converting quotation");
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
   const filteredQuotes = quotations.filter((q) => {
     if (statusFilter !== "all" && q.status !== statusFilter) return false;
     if (searchQuery.trim()) {
@@ -222,13 +282,15 @@ export function AdminQuotationsTab() {
 
   const totalPipeline = quotations.reduce((sum, q) => sum + q.totalAmount, 0);
   const acceptedTotal = quotations
-    .filter((q) => q.status === "accepted")
+    .filter((q) => q.status === "accepted" || q.status === "converted")
     .reduce((sum, q) => sum + q.totalAmount, 0);
 
   const statusBadgeClasses: Record<QuotationStatus, string> = {
     draft: "bg-neutral-100 text-neutral-800 border-neutral-300",
     sent: "bg-blue-100 text-blue-800 border-blue-300",
+    revision_requested: "bg-orange-100 text-orange-800 border-orange-300 font-semibold",
     accepted: "bg-emerald-100 text-emerald-800 border-emerald-300 font-bold",
+    converted: "bg-purple-100 text-purple-900 border-purple-300 font-bold",
     rejected: "bg-red-100 text-red-800 border-red-300",
     expired: "bg-amber-100 text-amber-800 border-amber-300",
   };
@@ -311,7 +373,9 @@ export function AdminQuotationsTab() {
               <option value="all">All Statuses</option>
               <option value="draft">Draft</option>
               <option value="sent">Sent</option>
+              <option value="revision_requested">Revision Requested</option>
               <option value="accepted">Accepted</option>
+              <option value="converted">Converted to Order</option>
               <option value="rejected">Rejected</option>
               <option value="expired">Expired</option>
             </select>
@@ -419,8 +483,13 @@ export function AdminQuotationsTab() {
                           {formatINR(quote.totalAmount)}
                         </span>
                         <span className="text-[10px] text-neutral-500 block">
-                          Subtotal: {formatINR(quote.subtotal)} + GST ({quote.gstPercent}%): {formatINR(quote.gstAmount)}
+                          Sub: {formatINR(quote.subtotal)} + {quote.isInterState ? "IGST" : "CGST+SGST"} ({quote.gstPercent}%): {formatINR(quote.gstAmount)}
                         </span>
+                        {quote.utrNumber && (
+                          <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[10px] rounded">
+                            UTR: {quote.utrNumber} ({formatINR(quote.advancePaidAmount || 0)})
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-4">
@@ -446,14 +515,40 @@ export function AdminQuotationsTab() {
                         >
                           <option value="draft">Draft</option>
                           <option value="sent">Sent</option>
+                          <option value="revision_requested">Revision Requested</option>
                           <option value="accepted">Accepted</option>
+                          <option value="converted">Converted</option>
                           <option value="rejected">Rejected</option>
                           <option value="expired">Expired</option>
                         </select>
+                        {quote.buyerRemarks && (
+                          <p className="text-[10px] text-orange-700 mt-1 line-clamp-2 max-w-[160px]" title={quote.buyerRemarks}>
+                            Note: {quote.buyerRemarks}
+                          </p>
+                        )}
+                        {quote.convertedOrderNumber && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 bg-purple-50 border border-purple-200 text-purple-800 font-mono text-[10px] rounded">
+                            Order #{quote.convertedOrderNumber}
+                          </span>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Convert Accepted Quote to Order */}
+                          {quote.status !== "converted" && quote.status !== "rejected" && (
+                            <button
+                              type="button"
+                              onClick={() => handleConvertToOrder(quote)}
+                              disabled={convertingId === quote.id}
+                              className="px-2 py-1 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-[4px] flex items-center gap-1 transition-colors disabled:opacity-50"
+                              title="Convert Quotation into Confirmed Order"
+                            >
+                              <ShoppingCart className="w-3 h-3" />
+                              <span>{convertingId === quote.id ? "..." : "To Order"}</span>
+                            </button>
+                          )}
+
                           {/* View Proforma Online */}
                           <Link
                             href={publicUrl}

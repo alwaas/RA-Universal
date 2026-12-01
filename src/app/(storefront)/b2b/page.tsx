@@ -14,10 +14,16 @@ import {
   ArrowRight,
   FileText,
   BadgeCheck,
+  Printer,
+  Sparkles,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { CATEGORIES } from "@/lib/constants/categories";
+import { formatINR } from "@/lib/formatters";
+import { getWholesaleUnitPrice, getProductHSN } from "@/lib/pricing/wholesale";
+import type { Product } from "@/types";
 
 function B2BPageContent() {
   const searchParams = useSearchParams();
@@ -27,6 +33,12 @@ function B2BPageContent() {
 
   const [submitted, setSubmitted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [whatsappNumber, setWhatsappNumber] = useState(
+    process.env.NEXT_PUBLIC_WHATSAPP_PHONE || "919876543210"
+  );
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [showRateCard, setShowRateCard] = useState(false);
+  const [selectedQuoteSkus, setSelectedQuoteSkus] = useState<Record<string, number>>({});
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -36,11 +48,31 @@ function B2BPageContent() {
     email: "",
     tradeType: "retail_boutique",
     productInterest: initialCategory || "all",
-    estimatedVolume: "50-100",
+    estimatedVolume: "50-99",
     message: initialTitle
       ? `Wholesale quotation request for: ${initialTitle} (SKU: ${initialSku}). Need volume pricing, sample availability, and delivery lead time.`
       : "",
   });
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && json.data?.whatsappNumber) {
+          setWhatsappNumber(String(json.data.whatsappNumber).replace(/[^0-9]/g, ""));
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/products?limit=20&status=active")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.data)) {
+          setCatalogProducts(json.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialTitle) {
@@ -55,12 +87,43 @@ function B2BPageContent() {
 
   const [errorMessage, setErrorMessage] = useState("");
 
+  const handleAddSkuToRequest = (prod: Product, qty: number = 25) => {
+    const skuKey = prod.sku || prod.id;
+    const nextMap = { ...selectedQuoteSkus, [skuKey]: (selectedQuoteSkus[skuKey] || 0) + qty };
+    setSelectedQuoteSkus(nextMap);
+
+    const summaryLines = Object.entries(nextMap)
+      .map(([sku, q]) => {
+        const matched = catalogProducts.find((p) => (p.sku || p.id) === sku);
+        const tier = matched ? getWholesaleUnitPrice(matched.sellingPrice, q, matched.wholesaleTiers) : null;
+        return `- ${matched?.title || sku} (SKU: ${sku}) × ${q} pcs${tier ? ` @ ~${formatINR(tier.unitPrice)}/pc` : ""}`;
+      })
+      .join("\n");
+
+    setFormData((prev) => ({
+      ...prev,
+      message: `Requested Wholesale Lot Items:\n${summaryLines}\n\nPlease issue an official GST Proforma Quotation.`,
+    }));
+  };
+
+  const handleRequestSwatchKit = () => {
+    setFormData((prev) => ({
+      ...prev,
+      estimatedVolume: "swatch_kit",
+      message:
+        "Requesting the ₹299 Handloom Fabric Swatch & Sample Kit (100% refundable on first bulk order of 25+ pcs). Please share courier dispatch details.",
+    }));
+    const formEl = document.getElementById("b2b-quote-form");
+    formEl?.scrollIntoView({ behavior: "smooth" });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setErrorMessage("");
 
     try {
+      const normalizedPhone = formData.phone.replace(/^\+?91[\s-]?/, "").replace(/[\s-]/g, "");
       const res = await fetch("/api/enquiries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -68,10 +131,16 @@ function B2BPageContent() {
           type: "b2b",
           fullName: formData.fullName,
           businessName: formData.businessName || undefined,
-          gstin: formData.gstin || undefined,
-          phone: formData.phone,
+          gstin: formData.gstin ? formData.gstin.trim().toUpperCase() : undefined,
+          phone: normalizedPhone,
           email: formData.email || undefined,
+          tradeType: formData.tradeType,
+          productInterest: formData.productInterest,
           estimatedVolume: formData.estimatedVolume,
+          itemsSummary:
+            Object.keys(selectedQuoteSkus).length > 0
+              ? JSON.stringify(selectedQuoteSkus)
+              : undefined,
           message:
             formData.message ||
             `Wholesale inquiry for ${formData.productInterest} [Trade: ${formData.tradeType}] (Volume: ${formData.estimatedVolume} pcs).`,
@@ -145,9 +214,27 @@ function B2BPageContent() {
               Transparent volume tiers across all 8 textile categories with verified GST input tax credit.
             </p>
           </div>
-          <span className="text-xs font-bold text-brand-primary bg-brand-primary/10 px-3 py-1 rounded-full self-start sm:self-auto">
-            Low MOQ: 25 Pieces
-          </span>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <span className="text-xs font-bold text-brand-primary bg-brand-primary/10 px-3 py-1.5 rounded-full">
+              Low MOQ: 25 Pieces
+            </span>
+            <button
+              type="button"
+              onClick={handleRequestSwatchKit}
+              className="text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 px-3 py-1.5 rounded-full transition-colors inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Order ₹299 Sample Swatch Kit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRateCard(!showRateCard)}
+              className="text-xs font-bold text-neutral-900 bg-neutral-100 hover:bg-neutral-200 border border-neutral-300 px-3 py-1.5 rounded-full transition-colors inline-flex items-center gap-1"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{showRateCard ? "Hide Live Rate Card" : "View Live Rate Card"}</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -184,6 +271,93 @@ function B2BPageContent() {
             </p>
           </div>
         </div>
+
+        {/* Live Wholesale Rate Card Table (Expandable & Printable) */}
+        {showRateCard && (
+          <div className="pt-4 border-t border-neutral-200 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-serif text-base font-bold text-neutral-900">
+                  Live Wholesale Trade Rate Card (Ex-Loom Varanasi / Cluster)
+                </h3>
+                <p className="text-[11px] text-neutral-500">
+                  Click &ldquo;+25 Pcs to Quote&rdquo; on any SKU to auto-populate your bulk quotation request below.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+                className="flex items-center gap-1.5 self-start sm:self-auto"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / Save Rate Card PDF</span>
+              </Button>
+            </div>
+
+            <div className="overflow-x-auto border border-neutral-200 rounded-[8px]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-neutral-100 border-b border-neutral-200 text-[10px] font-bold uppercase text-neutral-700">
+                    <th className="py-2.5 px-3">SKU / HSN</th>
+                    <th className="py-2.5 px-3">Product &amp; Fabric</th>
+                    <th className="py-2.5 px-3 text-right">Retail</th>
+                    <th className="py-2.5 px-3 text-right text-emerald-800">25–49 Pcs (-15%)</th>
+                    <th className="py-2.5 px-3 text-right text-blue-800">50–99 Pcs (-22%)</th>
+                    <th className="py-2.5 px-3 text-right text-amber-800">100+ Pcs (-30%)</th>
+                    <th className="py-2.5 px-3 text-right print:hidden">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200">
+                  {catalogProducts.map((prod) => {
+                    const t25 = getWholesaleUnitPrice(prod.sellingPrice, 25, prod.wholesaleTiers);
+                    const t50 = getWholesaleUnitPrice(prod.sellingPrice, 50, prod.wholesaleTiers);
+                    const t100 = getWholesaleUnitPrice(prod.sellingPrice, 100, prod.wholesaleTiers);
+                    const hsn = getProductHSN(prod.sku, prod.category);
+                    const skuKey = prod.sku || prod.id;
+                    const addedQty = selectedQuoteSkus[skuKey] || 0;
+
+                    return (
+                      <tr key={prod.id} className="hover:bg-neutral-50">
+                        <td className="py-2.5 px-3 font-mono text-[11px]">
+                          <span className="font-bold text-neutral-900 block">{prod.sku || "RA-SKU"}</span>
+                          <span className="text-[10px] text-neutral-500">HSN {hsn}</span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="font-semibold text-neutral-900 block line-clamp-1">{prod.title}</span>
+                          <span className="text-[10px] text-neutral-500">{prod.fabric}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-neutral-600">
+                          {formatINR(prod.sellingPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800">
+                          {formatINR(t25.unitPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-800">
+                          {formatINR(t50.unitPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-amber-800">
+                          {formatINR(t100.unitPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => handleAddSkuToRequest(prod, 25)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-primary/10 hover:bg-brand-primary text-brand-primary hover:text-white text-[11px] font-bold transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>{addedQty > 0 ? `+25 (${addedQty})` : "+25 Pcs"}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Value Pillars */}
@@ -230,7 +404,7 @@ function B2BPageContent() {
       </div>
 
       {/* Lead Form Card */}
-      <div className="bg-white p-6 sm:p-10 border border-neutral-300 rounded-[12px] shadow-sm max-w-3xl mx-auto">
+      <div id="b2b-quote-form" className="bg-white p-6 sm:p-10 border border-neutral-300 rounded-[12px] shadow-sm max-w-3xl mx-auto">
         {submitted ? (
           <div className="text-center py-8 space-y-4">
             <div className="w-14 h-14 bg-semantic-success/10 text-semantic-success rounded-full flex items-center justify-center mx-auto">
@@ -256,9 +430,10 @@ function B2BPageContent() {
                     email: "",
                     tradeType: "retail_boutique",
                     productInterest: "all",
-                    estimatedVolume: "50-100",
+                    estimatedVolume: "50-99",
                     message: "",
                   });
+                  setSelectedQuoteSkus({});
                 }}
               >
                 Submit Another Enquiry
@@ -368,19 +543,24 @@ function B2BPageContent() {
                 <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
                   Expected Order Volume (Pieces) *
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {["25-49", "50-99", "100+"].map((vol) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: "swatch_kit", label: "Swatch Kit" },
+                    { id: "25-49", label: "25-49 pcs" },
+                    { id: "50-99", label: "50-99 pcs" },
+                    { id: "100+", label: "100+ pcs" },
+                  ].map((vol) => (
                     <button
-                      key={vol}
+                      key={vol.id}
                       type="button"
-                      onClick={() => setFormData({ ...formData, estimatedVolume: vol })}
-                      className={`h-11 text-xs font-semibold rounded-[6px] border transition-colors ${
-                        formData.estimatedVolume === vol
+                      onClick={() => setFormData({ ...formData, estimatedVolume: vol.id })}
+                      className={`h-11 px-2 text-xs font-semibold rounded-[6px] border transition-colors ${
+                        formData.estimatedVolume === vol.id
                           ? "bg-brand-primary text-white border-brand-primary"
                           : "bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50"
                       }`}
                     >
-                      {vol} pcs
+                      {vol.label}
                     </button>
                   ))}
                 </div>
@@ -413,7 +593,7 @@ function B2BPageContent() {
               </Button>
 
               <a
-                href={`https://wa.me/917388553867?text=${whatsappInquiryText}`}
+                href={`https://wa.me/${whatsappNumber}?text=${whatsappInquiryText}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 px-5 py-3 bg-semantic-whatsapp hover:opacity-95 text-white font-bold text-xs sm:text-sm rounded-[6px] transition-opacity"

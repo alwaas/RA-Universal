@@ -12,6 +12,8 @@ export interface CreateOrderInput {
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
+  buyerBusinessName?: string | null;
+  buyerGstin?: string | null;
   shippingAddress: string;
   shippingCity: string;
   shippingState?: string;
@@ -167,6 +169,8 @@ function normalizeOrder(raw: any): Order {
     customerName: String(raw.customerName || "Customer"),
     customerPhone: String(raw.customerPhone || ""),
     customerEmail: raw.customerEmail ? String(raw.customerEmail) : null,
+    buyerBusinessName: raw.buyerBusinessName ? String(raw.buyerBusinessName) : null,
+    buyerGstin: raw.buyerGstin ? String(raw.buyerGstin).toUpperCase() : null,
     shippingAddress: shippingAddressStr,
     shippingCity: cityStr,
     shippingState: stateStr,
@@ -254,6 +258,8 @@ export class OrderService {
             customerName: input.customerName,
             customerPhone: input.customerPhone,
             customerEmail: input.customerEmail || null,
+            buyerBusinessName: input.buyerBusinessName || null,
+            buyerGstin: input.buyerGstin ? input.buyerGstin.toUpperCase() : null,
             shippingAddress: addressStr,
             shippingCity: cityStr,
             shippingState: stateStr,
@@ -283,6 +289,8 @@ export class OrderService {
             customerName: created.customerName,
             customerPhone: created.customerPhone,
             customerEmail: created.customerEmail,
+            buyerBusinessName: created.buyerBusinessName,
+            buyerGstin: created.buyerGstin,
             shippingAddress: created.shippingAddress,
             shippingCity: created.shippingCity,
             shippingState: created.shippingState,
@@ -325,6 +333,8 @@ export class OrderService {
       customerName: input.customerName,
       customerPhone: input.customerPhone,
       customerEmail: input.customerEmail || null,
+      buyerBusinessName: input.buyerBusinessName || null,
+      buyerGstin: input.buyerGstin ? input.buyerGstin.toUpperCase() : null,
       shippingAddress: addressStr,
       shippingCity: cityStr,
       shippingState: stateStr,
@@ -374,6 +384,8 @@ export class OrderService {
             customerName: o.customerName,
             customerPhone: o.customerPhone,
             customerEmail: o.customerEmail,
+            buyerBusinessName: o.buyerBusinessName,
+            buyerGstin: o.buyerGstin,
             shippingAddress: o.shippingAddress,
             shippingCity: o.shippingCity,
             shippingState: o.shippingState,
@@ -409,6 +421,75 @@ export class OrderService {
   }
 
   /**
+   * Retrieves a single order by orderNumber (case-insensitive) or ID.
+   */
+  static async getOrderByNumber(orderNumber: string): Promise<Order | null> {
+    const clean = orderNumber.trim().toUpperCase();
+    const all = await this.getOrders();
+    return (
+      all.find(
+        (o) =>
+          o.orderNumber.trim().toUpperCase() === clean ||
+          o.id.trim().toUpperCase() === clean
+      ) || null
+    );
+  }
+
+  /**
+   * Server-side price verification: recalculates authentic selling price and wholesale
+   * volume discounts from the product catalog (Zero Client Trust).
+   */
+  static async verifyOrderItemsPricing(items: OrderItem[]): Promise<{
+    verifiedItems: OrderItem[];
+    subtotal: number;
+    mrpTotal: number;
+  }> {
+    const { products } = await ProductService.getProducts({ limit: 500 });
+    const productById = new Map(products.map((p) => [p.id, p]));
+    const productBySku = new Map(products.filter((p) => p.sku).map((p) => [p.sku as string, p]));
+    const { getWholesaleUnitPrice } = await import("@/lib/pricing/wholesale");
+
+    // Aggregate total quantity per productId across color variants
+    const qtyByProduct = new Map<string, number>();
+    for (const item of items) {
+      qtyByProduct.set(item.productId, (qtyByProduct.get(item.productId) || 0) + item.quantity);
+    }
+
+    let subtotal = 0;
+    let mrpTotal = 0;
+
+    const verifiedItems: OrderItem[] = items.map((item) => {
+      const catalogProduct =
+        productById.get(item.productId) ||
+        (item.sku ? productBySku.get(item.sku) : undefined);
+      if (catalogProduct) {
+        const totalProdQty = qtyByProduct.get(item.productId) || item.quantity;
+        const tier = getWholesaleUnitPrice(
+          catalogProduct.sellingPrice,
+          totalProdQty,
+          catalogProduct.wholesaleTiers
+        );
+        const unitPrice = tier.unitPrice;
+        const mrp = catalogProduct.mrp;
+        subtotal += unitPrice * item.quantity;
+        mrpTotal += mrp * item.quantity;
+        return {
+          ...item,
+          sku: catalogProduct.sku || item.sku,
+          title: catalogProduct.title,
+          sellingPrice: unitPrice,
+          mrp,
+        };
+      }
+      subtotal += item.sellingPrice * item.quantity;
+      mrpTotal += (item.mrp || item.sellingPrice) * item.quantity;
+      return item;
+    });
+
+    return { verifiedItems, subtotal, mrpTotal };
+  }
+
+  /**
    * Retrieves orders belonging to a specific customer (by userId, phone, or email).
    */
   static async getOrdersForCustomer({
@@ -436,28 +517,32 @@ export class OrderService {
             orderBy: [desc(orders.createdAt)],
           });
 
-          if (raw && raw.length > 0) {
-            return raw.map((o) => ({
-              id: o.id,
-              orderNumber: o.orderNumber,
-              userId: o.userId,
-              customerName: o.customerName,
-              customerPhone: o.customerPhone,
-              customerEmail: o.customerEmail,
-              shippingAddress: o.shippingAddress,
-              shippingCity: o.shippingCity,
-              shippingState: o.shippingState,
-              shippingPincode: o.shippingPincode,
-              totalAmount: Number(o.totalAmount),
-              mrpTotal: Number(o.mrpTotal),
-              savingsTotal: Number(o.savingsTotal),
-              orderStatus: o.orderStatus as OrderStatus,
-              paymentStatus: o.paymentStatus as PaymentStatus,
-              items: (o.itemsJson as OrderItem[]) || [],
-              notes: o.notes,
-              createdAt: o.createdAt.toISOString(),
-              updatedAt: o.updatedAt.toISOString(),
-            }));
+            if (raw && raw.length > 0) {
+            return raw.map((o) =>
+              normalizeOrder({
+                id: o.id,
+                orderNumber: o.orderNumber,
+                userId: o.userId,
+                customerName: o.customerName,
+                customerPhone: o.customerPhone,
+                customerEmail: o.customerEmail,
+                buyerBusinessName: o.buyerBusinessName,
+                buyerGstin: o.buyerGstin,
+                shippingAddress: o.shippingAddress,
+                shippingCity: o.shippingCity,
+                shippingState: o.shippingState,
+                shippingPincode: o.shippingPincode,
+                totalAmount: Number(o.totalAmount),
+                mrpTotal: Number(o.mrpTotal),
+                savingsTotal: Number(o.savingsTotal),
+                orderStatus: o.orderStatus as OrderStatus,
+                paymentStatus: o.paymentStatus as PaymentStatus,
+                items: (o.itemsJson as OrderItem[]) || [],
+                notes: o.notes,
+                createdAt: o.createdAt.toISOString(),
+                updatedAt: o.updatedAt.toISOString(),
+              })
+            );
           }
         }
       } catch (err) {

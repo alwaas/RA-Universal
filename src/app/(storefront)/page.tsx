@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, Sparkles, ShieldCheck, Heart, Feather, ShoppingBag } from "lucide-react";
+import { ArrowRight, Sparkles, ShieldCheck, Heart, Feather, ShoppingBag, Building2, FileText } from "lucide-react";
 import { ProductService } from "@/lib/services/product.service";
 import { InteractiveHomeShowcase } from "@/components/home/InteractiveHomeShowcase";
 import type { Product } from "@/types";
@@ -41,16 +41,23 @@ export default async function HomePage() {
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/shop?category=scarves_dupattas"
+              href="/shop?category=womens_dupatta"
               className="px-6 py-3 bg-brand-primary hover:bg-brand-primary-hover text-white text-sm font-semibold rounded-[6px] shadow-sm transition-colors"
             >
               Shop Women&apos;s Dupattas
             </Link>
             <Link
-              href="/shop?category=gamchas"
+              href="/shop?category=mens_gamcha"
               className="px-6 py-3 bg-white hover:bg-neutral-100 text-neutral-900 text-sm font-semibold rounded-[6px] shadow-sm transition-colors"
             >
               Shop Men&apos;s Gamchas
+            </Link>
+            <Link
+              href="/b2b"
+              className="px-6 py-3 bg-accent-gold/20 hover:bg-accent-gold/30 text-accent-gold border border-accent-gold/40 text-sm font-semibold rounded-[6px] shadow-sm transition-colors inline-flex items-center gap-1.5"
+            >
+              <Building2 className="w-4 h-4" />
+              <span>B2B Wholesale (MOQ 25+)</span>
             </Link>
           </div>
 
@@ -76,7 +83,7 @@ export default async function HomePage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <Link
-            href="/shop?category=scarves_dupattas"
+            href="/shop?category=womens_dupatta"
             className="group relative bg-white border border-neutral-300 rounded-[12px] p-6 sm:p-8 flex flex-col justify-between overflow-hidden shadow-sm hover:shadow-card-hover transition-all"
           >
             <div className="space-y-2">
@@ -97,7 +104,7 @@ export default async function HomePage() {
           </Link>
 
           <Link
-            href="/shop?category=gamchas"
+            href="/shop?category=mens_gamcha"
             className="group relative bg-white border border-neutral-300 rounded-[12px] p-6 sm:p-8 flex flex-col justify-between overflow-hidden shadow-sm hover:shadow-card-hover transition-all"
           >
             <div className="space-y-2">
@@ -116,6 +123,38 @@ export default async function HomePage() {
               <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
             </div>
           </Link>
+        </div>
+
+        {/* Dedicated B2B Wholesale & Trade Consignment Strip */}
+        <div className="mt-6 bg-gradient-to-r from-neutral-900 via-neutral-800 to-neutral-900 text-white rounded-[12px] p-6 sm:p-8 border border-neutral-700 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-md">
+          <div className="space-y-2 max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-accent-gold">
+              <Building2 className="w-3.5 h-3.5" />
+              <span>Retailers &bull; Boutiques &bull; Corporate Gifting &bull; Distributors</span>
+            </div>
+            <h2 className="font-serif text-xl sm:text-2xl font-bold text-white">
+              Looking for Bulk Loom Supply? Unlock 15% – 30% Wholesale Margins
+            </h2>
+            <p className="text-xs sm:text-sm text-neutral-300">
+              Start with low MOQ of 25 assorted pieces, claim 100% GST Input Tax Credit invoices, or order a ₹299 refundable sample swatch kit.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
+            <Link
+              href="/b2b"
+              className="px-5 py-2.5 bg-accent-gold hover:bg-amber-400 text-neutral-950 font-bold text-xs sm:text-sm rounded-[6px] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Explore Wholesale Portal</span>
+            </Link>
+            <Link
+              href="/b2b#b2b-quote-form"
+              className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-semibold text-xs sm:text-sm rounded-[6px] inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>Request Bulk Quote</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

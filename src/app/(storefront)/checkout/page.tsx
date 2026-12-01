@@ -66,7 +66,14 @@ export default function CheckoutPage() {
     city: "",
     state: "Uttar Pradesh",
     pincode: "",
+    hasGst: false,
+    buyerBusinessName: "",
+    buyerGstin: "",
   });
+
+  // Dynamic Store Shipping Config
+  const [shippingThreshold, setShippingThreshold] = useState<number>(499);
+  const [standardShippingFee, setStandardShippingFee] = useState<number>(49);
 
   // Coupon State
   const [couponInput, setCouponInput] = useState("");
@@ -81,11 +88,28 @@ export default function CheckoutPage() {
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
   // Delivery Calculation
-  const deliveryFee = rawSellingPrice >= 499 || appliedCoupon?.code === "FIRSTFREE" ? 0 : 50;
+  const deliveryFee =
+    rawSellingPrice >= shippingThreshold || appliedCoupon?.code === "FIRSTFREE"
+      ? 0
+      : standardShippingFee;
   const finalPayable = Math.max(0, rawSellingPrice - couponDiscount + deliveryFee);
 
-  // Load Saved Addresses & Available Coupons
+  // Load Saved Addresses, Settings & Available Coupons
   useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && json.data) {
+          if (typeof json.data.freeShippingThreshold === "number") {
+            setShippingThreshold(json.data.freeShippingThreshold);
+          }
+          if (typeof json.data.shippingFee === "number") {
+            setStandardShippingFee(json.data.shippingFee);
+          }
+        }
+      })
+      .catch(() => {});
+
     // 1. Fetch saved addresses if logged in
     fetch("/api/account/addresses")
       .then((res) => res.json())
@@ -94,16 +118,16 @@ export default function CheckoutPage() {
           setSavedAddresses(json.data);
           const defaultAddr = json.data.find((a: UserAddress) => a.isDefault) || json.data[0];
           setSelectedAddressId(defaultAddr.id);
-          setAddressForm({
-            name: defaultAddr.fullName,
-            phone: defaultAddr.phone,
-            email: "",
-            street: defaultAddr.streetAddress,
+          setAddressForm((prev) => ({
+            ...prev,
+            name: defaultAddr.name || (defaultAddr as any).fullName || "",
+            phone: defaultAddr.phone || "",
+            street: defaultAddr.street || (defaultAddr as any).streetAddress || "",
             landmark: defaultAddr.landmark || "",
-            city: defaultAddr.city,
-            state: defaultAddr.state,
-            pincode: defaultAddr.pincode,
-          });
+            city: defaultAddr.city || "",
+            state: defaultAddr.state || "Uttar Pradesh",
+            pincode: defaultAddr.pincode || "",
+          }));
         }
       })
       .catch(() => {});
@@ -130,16 +154,16 @@ export default function CheckoutPage() {
 
   const handleSelectSavedAddress = (addr: UserAddress) => {
     setSelectedAddressId(addr.id);
-    setAddressForm({
+    setAddressForm((prev) => ({
+      ...prev,
       name: addr.name,
       phone: addr.phone,
-      email: addressForm.email,
       street: addr.street,
       landmark: addr.landmark || "",
       city: addr.city,
       state: addr.state,
       pincode: addr.pincode,
-    });
+    }));
   };
 
   const handleApplyCoupon = async (codeToApply?: string) => {
@@ -201,6 +225,13 @@ export default function CheckoutPage() {
       toast.error("Please enter a valid 6-digit postal PIN code");
       return false;
     }
+    if (addressForm.hasGst) {
+      const cleanGstin = addressForm.buyerGstin.trim().toUpperCase();
+      if (!/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+        toast.error("Please enter a valid 15-character Indian GSTIN (e.g. 09AAAFR1234A1Z5)");
+        return false;
+      }
+    }
     return true;
   };
 
@@ -245,6 +276,8 @@ export default function CheckoutPage() {
             customerName: addressForm.name,
             customerPhone: addressForm.phone,
             customerEmail: addressForm.email || undefined,
+            buyerBusinessName: addressForm.hasGst ? addressForm.buyerBusinessName.trim() : undefined,
+            buyerGstin: addressForm.hasGst ? addressForm.buyerGstin.trim().toUpperCase() : undefined,
             shippingAddress: addressForm.street + (addressForm.landmark ? `, Near ${addressForm.landmark}` : ""),
             shippingCity: addressForm.city,
             shippingState: addressForm.state,
@@ -260,8 +293,9 @@ export default function CheckoutPage() {
         });
 
         const data = await res.json();
-        if (data.success && data.data?.order) {
-          setConfirmedOrder(data.data.order);
+        const placedOrder = data.data?.order || (data.data?.id ? data.data : null);
+        if (res.ok && data.success && placedOrder) {
+          setConfirmedOrder(placedOrder);
           clearCart();
           setCurrentStep(4);
           toast.success("Cash on Delivery order placed successfully!");
@@ -309,6 +343,8 @@ export default function CheckoutPage() {
             customerName: addressForm.name,
             customerPhone: addressForm.phone,
             customerEmail: addressForm.email || undefined,
+            buyerBusinessName: addressForm.hasGst ? addressForm.buyerBusinessName.trim() : undefined,
+            buyerGstin: addressForm.hasGst ? addressForm.buyerGstin.trim().toUpperCase() : undefined,
             shippingAddress: addressForm.street + (addressForm.landmark ? `, Near ${addressForm.landmark}` : ""),
             shippingCity: addressForm.city,
             shippingState: addressForm.state,
@@ -324,8 +360,9 @@ export default function CheckoutPage() {
         });
 
         const verifyData = await verifyRes.json();
-        if (verifyData.success && verifyData.data?.order) {
-          setConfirmedOrder(verifyData.data.order);
+        const verifiedOrder = verifyData.data?.order || (verifyData.data?.id ? verifyData.data : null);
+        if (verifyRes.ok && verifyData.success && verifiedOrder) {
+          setConfirmedOrder(verifiedOrder);
           clearCart();
           setCurrentStep(4);
           toast.success("Payment verified! Order confirmed.");
@@ -495,6 +532,15 @@ export default function CheckoutPage() {
                 , {confirmedOrder.shippingCity} ({confirmedOrder.shippingPincode})
               </span>
             </div>
+            {confirmedOrder.buyerGstin && (
+              <div className="flex justify-between items-center pt-1 border-t border-neutral-200">
+                <span className="text-neutral-500">B2B Tax Invoice GSTIN:</span>
+                <span className="font-mono font-bold text-neutral-900">
+                  {confirmedOrder.buyerBusinessName ? `${confirmedOrder.buyerBusinessName} • ` : ""}
+                  {confirmedOrder.buyerGstin}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Real-time Order Tracking Timeline */}
@@ -696,6 +742,64 @@ export default function CheckoutPage() {
                         className="w-full text-xs px-3 py-2 rounded-lg border border-neutral-300 focus:outline-none focus:ring-2 focus:ring-brand-primary/30 font-mono"
                       />
                     </div>
+                  </div>
+
+                  {/* Optional B2B GST Input Tax Credit Block */}
+                  <div className="bg-amber-50/60 border border-amber-200 rounded-lg p-3.5 space-y-3">
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={addressForm.hasGst}
+                        onChange={(e) => setAddressForm({ ...addressForm, hasGst: e.target.checked })}
+                        className="w-4 h-4 rounded border-amber-400 text-brand-primary focus:ring-brand-primary"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-amber-950 block">
+                          Buying for Business? Add GSTIN for Tax Credit Invoice
+                        </span>
+                        <span className="text-[11px] text-amber-800">
+                          Prints your Company Name &amp; 15-digit GSTIN on your A4 GST Tax Bill.
+                        </span>
+                      </div>
+                    </label>
+
+                    {addressForm.hasGst && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
+                            Company / Firm Legal Name
+                          </label>
+                          <input
+                            type="text"
+                            value={addressForm.buyerBusinessName}
+                            onChange={(e) =>
+                              setAddressForm({ ...addressForm, buyerBusinessName: e.target.value })
+                            }
+                            placeholder="e.g. Chandra Ethnic Boutique Pvt. Ltd."
+                            className="w-full text-xs px-3 py-2 bg-white rounded-lg border border-amber-300 focus:outline-none focus:ring-2 focus:ring-brand-primary/30"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
+                            15-Digit Indian GSTIN *
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={15}
+                            required={addressForm.hasGst}
+                            value={addressForm.buyerGstin}
+                            onChange={(e) =>
+                              setAddressForm({
+                                ...addressForm,
+                                buyerGstin: e.target.value.toUpperCase(),
+                              })
+                            }
+                            placeholder="e.g. 09AAAFR1234A1Z5"
+                            className="w-full text-xs px-3 py-2 bg-white rounded-lg border border-amber-300 focus:outline-none focus:ring-2 focus:ring-brand-primary/30 font-mono uppercase"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-4 flex justify-end">

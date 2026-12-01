@@ -155,5 +155,44 @@
     "id": "addr-1794988263017",
     "userId": "usr-test-1794988263015",
     "createdAt": "2026-11-18T07:51:03.017Z"
+  },
+  {
+    "name": "Aarav Sharma",
+    "phone": "9876543210",
+    "street": "123 Heritage Lane",
+    "city": "Varanasi",
+    "state": "Uttar Pradesh",
+    "pincode": "221005",
+    "isDefault": true,
+    "type": "home",
+    "id": "addr-1796105783939",
+    "userId": "usr-test-1796105783936",
+    "createdAt": "2026-12-01T06:16:23.939Z"
+  },
+  {
+    "name": "Aarav Sharma",
+    "phone": "9876543210",
+    "street": "123 Heritage Lane",
+    "city": "Varanasi",
+    "state": "Uttar Pradesh",
+    "pincode": "221005",
+    "isDefault": true,
+    "type": "home",
+    "id": "addr-1796105897499",
+    "userId": "usr-test-1796105897495",
+    "createdAt": "2026-12-01T06:18:17.499Z"
+  },
+  {
+    "name": "Aarav Sharma",
+    "phone": "9876543210",
+    "street": "123 Heritage Lane",
+    "city": "Varanasi",
+    "state": "Uttar Pradesh",
+    "pincode": "221005",
+    "isDefault": true,
+    "type": "home",
+    "id": "addr-1796107188828",
+    "userId": "usr-test-1796107188825",
+    "createdAt": "2026-12-01T06:39:48.828Z"
   }
 ]

@@ -7,8 +7,11 @@ import type { QuotationStatus } from "@/types";
 export const dynamic = "force-dynamic";
 
 const updateSchema = z.object({
-  status: z.enum(["draft", "sent", "accepted", "rejected", "expired"]).optional(),
+  status: z
+    .enum(["draft", "sent", "revision_requested", "accepted", "converted", "rejected", "expired"])
+    .optional(),
   adminNotes: z.string().optional(),
+  action: z.enum(["convert_to_order"]).optional(),
 });
 
 export async function PATCH(
@@ -22,9 +25,20 @@ export async function PATCH(
     const body = await request.json();
     const validated = updateSchema.parse(body);
 
+    if (validated.action === "convert_to_order") {
+      const converted = await QuotationService.convertToOrder(params.id);
+      if (!converted) {
+        return NextResponse.json(
+          { success: false, error: { message: "Quotation not found" } },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json({ success: true, data: converted });
+    }
+
     const updated = await QuotationService.updateStatus(
       params.id,
-      validated.status as QuotationStatus,
+      (validated.status || "sent") as QuotationStatus,
       validated.adminNotes
     );
 

@@ -373,6 +373,8 @@ export const orders = pgTable(
     customerName: varchar("customer_name", { length: 120 }).notNull(),
     customerPhone: varchar("customer_phone", { length: 20 }).notNull(),
     customerEmail: varchar("customer_email", { length: 191 }),
+    buyerBusinessName: varchar("buyer_business_name", { length: 150 }),
+    buyerGstin: varchar("buyer_gstin", { length: 20 }),
     shippingAddress: text("shipping_address").notNull(),
     shippingCity: varchar("shipping_city", { length: 100 }).notNull(),
     shippingState: varchar("shipping_state", { length: 100 }).default("India").notNull(),
@@ -536,3 +538,50 @@ export const productReviewsRelations = relations(productReviews, ({ one }) => ({
     references: [users.id],
   }),
 }));
+
+// ============================================================================
+// 16. B2B WHOLESALE QUOTATIONS TABLE
+// ============================================================================
+export const quotations = pgTable(
+  "quotations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    quoteNumber: varchar("quote_number", { length: 60 }).notNull().unique(),
+    enquiryId: varchar("enquiry_id", { length: 100 }),
+    customerName: varchar("customer_name", { length: 120 }).notNull(),
+    businessName: varchar("business_name", { length: 150 }),
+    gstin: varchar("gstin", { length: 20 }),
+    phone: varchar("phone", { length: 20 }).notNull(),
+    email: varchar("email", { length: 191 }),
+    shippingAddress: text("shipping_address"),
+    shippingCity: varchar("shipping_city", { length: 100 }),
+    shippingState: varchar("shipping_state", { length: 100 }),
+    shippingPincode: varchar("shipping_pincode", { length: 10 }),
+    itemsJson: jsonb("items_json").notNull(),
+    subtotal: numeric("subtotal", { precision: 12, scale: 2 }).notNull(),
+    gstPercent: numeric("gst_percent", { precision: 5, scale: 2 }).default("5").notNull(),
+    gstAmount: numeric("gst_amount", { precision: 12, scale: 2 }).notNull(),
+    cgstAmount: numeric("cgst_amount", { precision: 12, scale: 2 }).default("0").notNull(),
+    sgstAmount: numeric("sgst_amount", { precision: 12, scale: 2 }).default("0").notNull(),
+    igstAmount: numeric("igst_amount", { precision: 12, scale: 2 }).default("0").notNull(),
+    isInterState: boolean("is_inter_state").default(false).notNull(),
+    shippingCost: numeric("shipping_cost", { precision: 10, scale: 2 }).default("0").notNull(),
+    totalAmount: numeric("total_amount", { precision: 12, scale: 2 }).notNull(),
+    validUntil: timestamp("valid_until", { withTimezone: true }).notNull(),
+    terms: text("terms").notNull(),
+    status: varchar("status", { length: 30 }).default("draft").notNull(),
+    paymentStatus: varchar("payment_status", { length: 30 }).default("unpaid").notNull(),
+    advancePaidAmount: numeric("advance_paid_amount", { precision: 12, scale: 2 }).default("0"),
+    utrNumber: varchar("utr_number", { length: 100 }),
+    buyerRemarks: text("buyer_remarks"),
+    convertedOrderId: varchar("converted_order_id", { length: 100 }),
+    convertedOrderNumber: varchar("converted_order_number", { length: 60 }),
+    adminNotes: text("admin_notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    quoteNumberIdx: index("idx_quotations_number").on(table.quoteNumber),
+    quoteStatusIdx: index("idx_quotations_status").on(table.status),
+  })
+);

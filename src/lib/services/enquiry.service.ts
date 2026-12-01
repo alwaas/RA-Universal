@@ -12,6 +12,9 @@ export interface StoredEnquiryRecord {
   gstin?: string | null;
   phone: string;
   email?: string | null;
+  tradeType?: string | null;
+  productInterest?: string | null;
+  itemsSummary?: string | null;
   estimatedVolume?: string | null;
   message: string;
   status: "new" | "contacted" | "closed";
@@ -72,6 +75,15 @@ export class EnquiryService {
    */
   static async createEnquiry(input: EnquiryCreateInput): Promise<StoredEnquiryRecord> {
     const timestamp = new Date().toISOString();
+    const structuredSummary =
+      input.itemsSummary ||
+      (input.tradeType || input.productInterest
+        ? JSON.stringify({
+            tradeType: input.tradeType || null,
+            productInterest: input.productInterest || null,
+          })
+        : null);
+
     let createdRecord: StoredEnquiryRecord = {
       id: `enq-${Date.now()}`,
       type: input.type,
@@ -80,6 +92,9 @@ export class EnquiryService {
       gstin: input.gstin || null,
       phone: input.phone,
       email: input.email || null,
+      tradeType: input.tradeType || null,
+      productInterest: input.productInterest || null,
+      itemsSummary: structuredSummary,
       estimatedVolume: input.estimatedVolume || null,
       message: input.message,
       status: "new",
@@ -100,7 +115,7 @@ export class EnquiryService {
             phone: input.phone,
             email: input.email || null,
             productId: input.productId || null,
-            itemsSummary: input.itemsSummary || null,
+            itemsSummary: structuredSummary,
             estimatedVolume: input.estimatedVolume || null,
             message: input.message,
             status: "new",

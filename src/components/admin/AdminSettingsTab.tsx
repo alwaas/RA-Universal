@@ -12,12 +12,19 @@ export function AdminSettingsTab() {
     freeShippingThreshold: 499,
     shippingFee: 49,
     gstRate: 5,
-    gstin: "09AAAAA0000A1Z5",
+    gstin: "09AAAFR1234A1Z5",
+    pan: "AAAFR1234A",
     storeName: "RA Heritage Weaves",
+    legalName: "RA Heritage Weaves Pvt. Ltd.",
     storePhone: "+91 93351 59036",
     storeEmail: "care@rauniversal.in",
     whatsappNumber: "919876543210",
     storeAddress: "Handloom Heritage Cluster, Chowk, Varanasi, Uttar Pradesh - 221001",
+    storeState: "Uttar Pradesh",
+    bankAccountName: "RA HERITAGE WEAVES PVT LTD",
+    bankName: "State Bank of India (Chowk, Varanasi)",
+    bankAccountNumber: "398201948210",
+    bankIfsc: "SBIN0001234",
     announcementText: "✨ Handcrafted Pure Silk Dupattas & Bengal Cotton Gamchas | FREE Pan-India Shipping above ₹499!",
   });
 
@@ -245,6 +252,61 @@ export function AdminSettingsTab() {
               onChange={(e) => setSettings({ ...settings, announcementText: e.target.value })}
               required
             />
+          </div>
+        </div>
+
+        {/* B2B RTGS / NEFT Settlement Bank Details */}
+        <div className="space-y-4 pt-2">
+          <div className="flex items-center gap-2 pb-2 border-b border-neutral-100">
+            <ShieldCheck className="w-4 h-4 text-amber-700" />
+            <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-900">
+              B2B RTGS / NEFT Settlement Bank (Shown on Proforma Invoices)
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">Registered Legal Entity Name</label>
+              <Input
+                value={settings.legalName || ""}
+                onChange={(e) => setSettings({ ...settings, legalName: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">PAN Number</label>
+              <Input
+                value={settings.pan || ""}
+                onChange={(e) => setSettings({ ...settings, pan: e.target.value.toUpperCase() })}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">Beneficiary Account Name</label>
+              <Input
+                value={settings.bankAccountName || ""}
+                onChange={(e) => setSettings({ ...settings, bankAccountName: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">Bank &amp; Branch Name</label>
+              <Input
+                value={settings.bankName || ""}
+                onChange={(e) => setSettings({ ...settings, bankName: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">Account Number</label>
+              <Input
+                value={settings.bankAccountNumber || ""}
+                onChange={(e) => setSettings({ ...settings, bankAccountNumber: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-neutral-700 mb-1">IFSC Code</label>
+              <Input
+                value={settings.bankIfsc || ""}
+                onChange={(e) => setSettings({ ...settings, bankIfsc: e.target.value.toUpperCase() })}
+              />
+            </div>
           </div>
         </div>
 
