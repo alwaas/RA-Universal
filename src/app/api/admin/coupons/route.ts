@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/rbac";
 import { CouponService } from "@/lib/services/coupon.service";
+import { AuditService } from "@/lib/services/audit.service";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,16 @@ export async function POST(request: NextRequest) {
       usageLimit: validated.usageLimit,
       isActive: validated.isActive,
       expiresAt: validated.expiresAt,
+    });
+
+    await AuditService.record({
+      action: "COUPON_CREATED",
+      actorId: auth.user.userId,
+      actorName: auth.user.fullName || auth.user.phone || "Admin",
+      actorRole: auth.user.role,
+      targetType: "settings",
+      targetId: coupon.code,
+      summary: `Created coupon ${coupon.code} (${coupon.discountType}: ${coupon.discountValue})`,
     });
 
     return NextResponse.json({ success: true, data: coupon }, { status: 201 });

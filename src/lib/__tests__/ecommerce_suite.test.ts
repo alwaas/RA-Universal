@@ -16,6 +16,7 @@ import { ProductService } from "../services/product.service";
 import { NewsletterService } from "../services/newsletter.service";
 import { BackupService } from "../services/backup.service";
 import { OfferService } from "../services/offer.service";
+import { StockAlertService } from "../services/stockAlert.service";
 import { checkRateLimit, resetRateLimit } from "../security/rateLimiter";
 import { getWholesaleUnitPrice, calculateGstBreakdown, getProductHSN } from "../pricing/wholesale";
 import { enquiryCreateSchema } from "../validation/enquiry.schema";
@@ -858,6 +859,47 @@ it("Offer Popup CMS", "Update promotional offer headline, description, and coupo
     couponCode: original!.couponCode,
     description: original!.description,
   });
+});
+
+it("Back-In-Stock Alerts", "Register email/mobile waitlist, deduplicate, and notify on restock", async () => {
+  const prodId = `prod-oos-${Date.now()}`;
+
+  const invalid = StockAlertService.subscribe({
+    productId: prodId,
+    productSlug: "oos-test",
+    productTitle: "Test OOS Silk Dupatta",
+    contact: "invalid123",
+  });
+  expect(invalid.ok).toBe(false);
+
+  const sub1 = StockAlertService.subscribe({
+    productId: prodId,
+    productSlug: "oos-test",
+    productTitle: "Test OOS Silk Dupatta",
+    contact: "+91 98123 45678",
+  });
+  expect(sub1.ok).toBe(true);
+  expect(sub1.alreadyRegistered).toBe(false);
+  expect(sub1.alert?.contact).toBe("9812345678");
+  expect(sub1.alert?.contactType).toBe("phone");
+
+  const dup = StockAlertService.subscribe({
+    productId: prodId,
+    productSlug: "oos-test",
+    productTitle: "Test OOS Silk Dupatta",
+    contact: "9812345678",
+  });
+  expect(dup.ok).toBe(true);
+  expect(dup.alreadyRegistered).toBe(true);
+
+  const countsBefore = StockAlertService.getPendingCountByProduct();
+  expect(countsBefore[prodId]).toBe(1);
+
+  const notifiedCount = StockAlertService.markNotifiedForProduct(prodId);
+  expect(notifiedCount).toBe(1);
+
+  const countsAfter = StockAlertService.getPendingCountByProduct();
+  expect(countsAfter[prodId] || 0).toBe(0);
 });
 
 async function run() {

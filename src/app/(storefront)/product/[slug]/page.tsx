@@ -23,6 +23,7 @@ import {
   Layers,
   Scissors,
   Info,
+  Bell,
 } from "lucide-react";
 import { PriceDisplay } from "@/components/product/PriceDisplay";
 import { ColorSelector } from "@/components/product/ColorSelector";
@@ -67,6 +68,12 @@ export default function ProductDetailPage({
   const addBulkItems = useCartStore((state) => state.addBulkItems);
   const [showBulkMatrix, setShowBulkMatrix] = useState(false);
   const [bulkColorQtys, setBulkColorQtys] = useState<Record<string, number>>({});
+  const [notifyContact, setNotifyContact] = useState("");
+  const [isSubscribingNotify, setIsSubscribingNotify] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const { isInWishlist, toggleWishlist, loadWishlist, isLoaded } = useWishlistStore();
 
   useEffect(() => {
@@ -278,6 +285,44 @@ export default function ProductDetailPage({
     if (isOutOfStock) return;
     addItem(product, selectedColor?.name);
     router.push("/checkout");
+  };
+
+  const handleStockAlertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!notifyContact.trim()) return;
+    setIsSubscribingNotify(true);
+    setNotifyFeedback(null);
+    try {
+      const res = await fetch("/api/stock-alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: product.id,
+          contact: notifyContact.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setNotifyFeedback({
+          type: "success",
+          text: json.message || "You will be notified when fresh stock arrives!",
+        });
+        setNotifyContact("");
+        toast.success("Back-in-stock reminder saved!");
+      } else {
+        setNotifyFeedback({
+          type: "error",
+          text: json?.error?.message || "Please enter a valid email or 10-digit mobile number.",
+        });
+      }
+    } catch {
+      setNotifyFeedback({
+        type: "error",
+        text: "Network error registering stock alert.",
+      });
+    } finally {
+      setIsSubscribingNotify(false);
+    }
   };
 
   const orderItem = [
@@ -793,6 +838,50 @@ export default function ProductDetailPage({
                 Buy Now
               </Button>
             </div>
+
+            {isOutOfStock && (
+              <form
+                onSubmit={handleStockAlertSubmit}
+                className="p-4 rounded-[8px] bg-amber-50 border border-amber-300 space-y-2.5"
+              >
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                  <Bell className="w-4 h-4 text-brand-primary flex-shrink-0" />
+                  <span>Currently Out of Stock &mdash; Get Priority Restock Alert</span>
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  Enter your email or 10-digit WhatsApp mobile number and we&apos;ll alert you as soon as the weavers finish the next batch.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={notifyContact}
+                    onChange={(e) => setNotifyContact(e.target.value)}
+                    placeholder="Email or 10-digit mobile number"
+                    aria-label="Contact for restock alert"
+                    className="flex-1 px-3 py-2 text-xs bg-white border border-amber-300 rounded-[6px] focus:outline-none focus:border-brand-primary"
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    isLoading={isSubscribingNotify}
+                    className="whitespace-nowrap"
+                  >
+                    Notify Me
+                  </Button>
+                </div>
+                {notifyFeedback && (
+                  <p
+                    className={`text-[11px] font-medium ${
+                      notifyFeedback.type === "success" ? "text-emerald-800" : "text-red-700"
+                    }`}
+                  >
+                    {notifyFeedback.text}
+                  </p>
+                )}
+              </form>
+            )}
 
             <div className="pt-2 text-center space-y-1.5">
               <button

@@ -12,6 +12,7 @@ import type { Product, ProductCategory } from "@/types";
 import seedProductsData from "@/data/seedProducts.json";
 import { PersistentStore } from "@/lib/storage/persistentStore";
 import { normalizeCategory } from "@/lib/constants/categories";
+import { StockAlertService } from "@/lib/services/stockAlert.service";
 
 const STORAGE_KEY = "products.json";
 
@@ -434,6 +435,7 @@ export class ProductService {
     const idx = currentProds.findIndex((p) => p.id === id);
     if (idx > -1) {
       const existing = currentProds[idx];
+      const previousStock = existing.stockCount;
       if (input.sku) existing.sku = input.sku;
       if (input.title) existing.title = input.title;
       if (input.slug) existing.slug = input.slug;
@@ -443,7 +445,12 @@ export class ProductService {
       if (input.mrp !== undefined) existing.mrp = Number(input.mrp);
       if (input.sellingPrice !== undefined) existing.sellingPrice = Number(input.sellingPrice);
       if (input.status) existing.status = input.status;
-      if (input.stockCount !== undefined) existing.stockCount = input.stockCount;
+      if (input.stockCount !== undefined) {
+        existing.stockCount = input.stockCount;
+        if (input.stockCount > 3 && existing.badge?.slug === "out-of-stock") {
+          existing.badge = null;
+        }
+      }
       if (existing.mrp && existing.sellingPrice) {
         existing.discountPercentage =
           existing.mrp > existing.sellingPrice
@@ -471,6 +478,10 @@ export class ProductService {
       }
       existing.updatedAt = new Date().toISOString();
       saveStoredProducts(currentProds);
+
+      if (previousStock <= 0 && existing.stockCount > 0) {
+        StockAlertService.markNotifiedForProduct(existing.id);
+      }
     }
 
     // 2. If DB is alive, also update PostgreSQL
@@ -562,8 +573,9 @@ export class ProductService {
     for (const item of items) {
       const idx = list.findIndex((p) => p.id === item.productId);
       if (idx !== -1) {
+        const previousStock = list[idx].stockCount;
         const delta = direction === "decrement" ? -item.quantity : item.quantity;
-        const newStock = Math.max(0, list[idx].stockCount + delta);
+        const newStock = Math.max(0, previousStock + delta);
         list[idx].stockCount = newStock;
         if (newStock === 0) {
           list[idx].badge = { id: "bdg-out", name: "Out of Stock", slug: "out-of-stock", badgeColor: "gray" };
@@ -571,6 +583,9 @@ export class ProductService {
           list[idx].badge = { id: "bdg-low", name: "Only 2-3 Left", slug: "only-2-3-left", badgeColor: "orange" };
         } else if (newStock > 3 && list[idx].badge?.slug === "out-of-stock") {
           list[idx].badge = null;
+        }
+        if (direction === "restore" && previousStock <= 0 && newStock > 0) {
+          StockAlertService.markNotifiedForProduct(item.productId);
         }
       }
 

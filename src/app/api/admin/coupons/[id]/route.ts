@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/rbac";
 import { CouponService } from "@/lib/services/coupon.service";
+import { AuditService } from "@/lib/services/audit.service";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,16 @@ export async function PATCH(
       );
     }
 
+    await AuditService.record({
+      action: "COUPON_UPDATED",
+      actorId: auth.user.userId,
+      actorName: auth.user.fullName || auth.user.phone || "Admin",
+      actorRole: auth.user.role,
+      targetType: "settings",
+      targetId: updated.code,
+      summary: `Updated coupon ${updated.code} (active: ${updated.isActive})`,
+    });
+
     return NextResponse.json({ success: true, data: updated });
   } catch (err: any) {
     return NextResponse.json(
@@ -55,6 +66,15 @@ export async function DELETE(
 
   try {
     await CouponService.delete(params.id);
+    await AuditService.record({
+      action: "COUPON_DELETED",
+      actorId: auth.user.userId,
+      actorName: auth.user.fullName || auth.user.phone || "Admin",
+      actorRole: auth.user.role,
+      targetType: "settings",
+      targetId: params.id,
+      summary: `Deleted coupon ${params.id}`,
+    });
     return NextResponse.json({ success: true, data: { deleted: true } });
   } catch (err: any) {
     return NextResponse.json(

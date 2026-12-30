@@ -6,6 +6,7 @@ import Image from "next/image";
 import { Heart, ShoppingBag, Trash2, ArrowRight } from "lucide-react";
 import { useWishlistStore } from "@/lib/store/useWishlistStore";
 import { useCartStore } from "@/lib/store/useCartStore";
+import { getCategoryDefinition } from "@/lib/constants/categories";
 import { Button } from "@/components/ui/Button";
 import type { Product } from "@/types";
 
@@ -18,7 +19,7 @@ export default function WishlistPage() {
   useEffect(() => {
     async function loadProducts() {
       try {
-        const res = await fetch("/api/products");
+        const res = await fetch("/api/products?limit=200");
         if (res.ok) {
           const json = await res.json();
           if (json.success && Array.isArray(json.data)) {
@@ -120,7 +121,7 @@ export default function WishlistPage() {
                 <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
                   <div>
                     <span className="text-[10px] uppercase font-bold tracking-wider text-accent-gold">
-                      {product.category === "gamchas" ? "Pure Cotton Gamcha" : "Heritage Dupatta"}
+                      {getCategoryDefinition(product.category).name}
                     </span>
                     <Link href={`/product/${product.slug}`}>
                       <h3 className="font-serif font-bold text-neutral-900 text-xs sm:text-sm line-clamp-2 mt-0.5 hover:text-accent-gold transition-colors">

@@ -22,6 +22,7 @@ import type { AnalyticsReport } from "@/types";
 
 export function AdminReportsTab() {
   const [data, setData] = useState<AnalyticsReport | null>(null);
+  const [waitlistCounts, setWaitlistCounts] = useState<Record<string, number>>({});
   const [newsletterStats, setNewsletterStats] = useState<{
     total: number;
     active: number;
@@ -34,9 +35,10 @@ export function AdminReportsTab() {
   const fetchAnalytics = async () => {
     setLoading(true);
     try {
-      const [res, newsRes] = await Promise.all([
+      const [res, newsRes, alertRes] = await Promise.all([
         fetch("/api/admin/reports"),
         fetch("/api/admin/newsletter"),
+        fetch("/api/stock-alerts"),
       ]);
       if (res.ok) {
         const json = await res.json();
@@ -50,6 +52,12 @@ export function AdminReportsTab() {
         const newsJson = await newsRes.json();
         if (newsJson.success && newsJson.data?.stats) {
           setNewsletterStats(newsJson.data.stats);
+        }
+      }
+      if (alertRes.ok) {
+        const alertJson = await alertRes.json();
+        if (alertJson.success && alertJson.data?.pendingCounts) {
+          setWaitlistCounts(alertJson.data.pendingCounts);
         }
       }
     } catch {
@@ -347,6 +355,11 @@ export function AdminReportsTab() {
                       ) : (
                         <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-semibold text-[10px] border border-amber-300">
                           Low Stock - Restock
+                        </span>
+                      )}
+                      {waitlistCounts[p.id] > 0 && (
+                        <span className="ml-1.5 px-2 py-0.5 bg-blue-50 text-blue-800 border border-blue-200 rounded font-semibold text-[10px]">
+                          {waitlistCounts[p.id]} waiting
                         </span>
                       )}
                     </td>
