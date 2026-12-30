@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { ProductCard } from "@/components/product/ProductCard";
 import { BuyNowInterceptModal } from "@/components/cart/BuyNowInterceptModal";
+import { normalizeCategory } from "@/lib/constants/categories";
 import type { Product } from "@/types";
 import type { WhatsAppOrderItem } from "@/lib/whatsapp";
 
@@ -177,10 +178,17 @@ export const InteractiveHomeShowcase: React.FC<InteractiveHomeShowcaseProps> = (
     setIsBuyNowOpen(true);
   };
 
-  // Filter products for showcase
+  // Filter products for showcase using normalized canonical categories
   const filteredProducts = products.filter((p) => {
     if (activeTab === "all") return true;
-    return p.category === activeTab;
+    const normProd = normalizeCategory(p.category);
+    if (activeTab === "scarves_dupattas") {
+      return normProd === "womens_dupatta" || normProd === "scarves" || normProd === "stoles";
+    }
+    if (activeTab === "gamchas") {
+      return normProd === "mens_gamcha" || normProd === "lungi";
+    }
+    return normProd === normalizeCategory(activeTab);
   });
 
   return (

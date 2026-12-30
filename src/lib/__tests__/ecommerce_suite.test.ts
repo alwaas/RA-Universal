@@ -19,6 +19,7 @@ import { OfferService } from "../services/offer.service";
 import { StockAlertService } from "../services/stockAlert.service";
 import { filterCatalogSuggestions } from "../search/catalogSearch";
 import { generateOrdersCsv, escapeCsvCell } from "../export/ordersCsv";
+import { AbandonedCartService } from "../services/abandonedCart.service";
 import { checkRateLimit, resetRateLimit } from "../security/rateLimiter";
 import { getWholesaleUnitPrice, calculateGstBreakdown, getProductHSN } from "../pricing/wholesale";
 import { enquiryCreateSchema } from "../validation/enquiry.schema";
@@ -971,6 +972,45 @@ it("Orders CSV Export & Injection Guard", "Generate RFC-4180 CSV with B2B GSTIN 
   expect(csv.includes("'=SUM(1,2)")).toBe(true);
   expect(csv.includes("\"Asha Boutique, Pvt Ltd\"")).toBe(true);
   expect(csv.includes("DLV991122")).toBe(true);
+});
+
+it("Abandoned Cart Recovery", "Save unfinished bags with token, restore items, and mark recovered on order placement", () => {
+  const uniquePhone = `98${String(Date.now()).slice(-8)}`;
+  const invalid = AbandonedCartService.saveSnapshot({
+    contact: "bad-contact",
+    items: [],
+  });
+  expect(invalid.ok).toBe(false);
+
+  const saved = AbandonedCartService.saveSnapshot({
+    contact: `+91 ${uniquePhone}`,
+    customerName: "Bag Saver",
+    items: [
+      {
+        productId: "prod-01",
+        sku: "RA-GAM-001",
+        title: "Bengal Cotton Gamcha",
+        slug: "classic-bengal-cotton-gamcha-red",
+        imageUrl: "",
+        colorName: "Red",
+        mrp: 399,
+        sellingPrice: 199,
+        quantity: 2,
+      },
+    ],
+  });
+  expect(saved.ok).toBe(true);
+  expect(saved.record?.subtotal).toBe(398);
+  expect(saved.record?.recoveryToken.startsWith("rec_")).toBe(true);
+
+  const restored = AbandonedCartService.getByToken(saved.record!.recoveryToken);
+  expect(restored?.items[0].quantity).toBe(2);
+
+  const recoveredCount = AbandonedCartService.markRecoveredByContact([uniquePhone]);
+  expect(recoveredCount).toBe(1);
+
+  const afterRecover = AbandonedCartService.getByToken(saved.record!.recoveryToken);
+  expect(afterRecover?.status).toBe("recovered");
 });
 
 async function run() {

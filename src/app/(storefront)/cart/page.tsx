@@ -3,16 +3,29 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Trash2, ShoppingBag, Plus, Minus, MessageCircle, ArrowRight } from "lucide-react";
+import {
+  Trash2,
+  ShoppingBag,
+  Plus,
+  Minus,
+  MessageCircle,
+  ArrowRight,
+  BookmarkCheck,
+  Copy,
+  CheckCircle2,
+} from "lucide-react";
 import { useCartStore } from "@/lib/store/useCartStore";
 import { formatINR } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
+import { toast } from "@/lib/store/useToastStore";
 import { BuyNowInterceptModal } from "@/components/cart/BuyNowInterceptModal";
+import type { Product } from "@/types";
 
 export default function CartPage() {
   const [isMounted, setIsMounted] = useState(false);
   const {
     items,
+    addItem,
     removeItem,
     updateQuantity,
     getTotalCount,
@@ -22,9 +35,69 @@ export default function CartPage() {
   } = useCartStore();
 
   const [showInterceptModal, setShowInterceptModal] = useState(false);
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(499);
+  const [baseShippingFee, setBaseShippingFee] = useState(49);
+  const [recoveryContact, setRecoveryContact] = useState("");
+  const [isSavingRecovery, setIsSavingRecovery] = useState(false);
+  const [savedRecoveryUrl, setSavedRecoveryUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setIsMounted(true);
+
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && json.data) {
+          if (typeof json.data.freeShippingThreshold === "number") {
+            setFreeShippingThreshold(json.data.freeShippingThreshold);
+          }
+          if (typeof json.data.shippingFee === "number") {
+            setBaseShippingFee(json.data.shippingFee);
+          }
+        }
+      })
+      .catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    const recoverToken = params.get("recover");
+    if (recoverToken) {
+      fetch(`/api/cart/recovery?token=${encodeURIComponent(recoverToken)}`)
+        .then((r) => r.json())
+        .then((json) => {
+          if (json.success && json.data?.items && Array.isArray(json.data.items)) {
+            let restored = 0;
+            for (const snap of json.data.items) {
+              const syntheticProduct: Product = {
+                id: snap.productId,
+                sku: snap.sku,
+                title: snap.title,
+                slug: snap.slug,
+                description: snap.title,
+                category: "handloom_products",
+                fabric: "Handloom Cotton",
+                mrp: snap.mrp || snap.sellingPrice,
+                sellingPrice: snap.sellingPrice,
+                discountPercentage: 0,
+                status: "active",
+                stockCount: 50,
+                images: snap.imageUrl
+                  ? [{ id: "rec-img", imageUrl: snap.imageUrl, isPrimary: true }]
+                  : [],
+                colors: [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              };
+              addItem(syntheticProduct, snap.colorName, snap.quantity);
+              restored += snap.quantity;
+            }
+            if (restored > 0) {
+              toast.success(`Restored ${restored} saved piece(s) into your Shopping Bag!`);
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const totalCount = getTotalCount();
@@ -32,12 +105,11 @@ export default function CartPage() {
   const totalSellingPrice = getTotalSellingPrice();
   const totalSavings = getTotalSavings();
 
-  const FREE_DELIVERY_THRESHOLD = 799;
-  const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - totalSellingPrice);
-  const deliveryProgress = Math.min(
-    100,
-    Math.round((totalSellingPrice / FREE_DELIVERY_THRESHOLD) * 100)
-  );
+  const remainingForFreeDelivery = Math.max(0, freeShippingThreshold - totalSellingPrice);
+  const deliveryProgress =
+    freeShippingThreshold <= 0
+      ? 100
+      : Math.min(100, Math.round((totalSellingPrice / freeShippingThreshold) * 100));
 
   const orderItems = items.map((i) => ({
     title: i.title,
@@ -45,6 +117,45 @@ export default function CartPage() {
     quantity: i.quantity,
     price: i.sellingPrice,
   }));
+
+  const handleSaveBagForLater = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoveryContact.trim() || items.length === 0) return;
+    setIsSavingRecovery(true);
+
+    try {
+      const res = await fetch("/api/cart/recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contact: recoveryContact.trim(),
+          items: items.map((i) => ({
+            productId: i.productId,
+            sku: i.sku,
+            title: i.title,
+            slug: i.slug,
+            imageUrl: i.imageUrl,
+            colorName: i.colorName,
+            mrp: i.mrp,
+            sellingPrice: i.sellingPrice,
+            quantity: i.quantity,
+          })),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.recoveryPath) {
+        const absoluteUrl = `${window.location.origin}${json.recoveryPath}`;
+        setSavedRecoveryUrl(absoluteUrl);
+        toast.success(json.message || "Bag recovery link created!");
+      } else {
+        toast.error(json?.error?.message || "Please enter a valid email or 10-digit mobile number.");
+      }
+    } catch {
+      toast.error("Network error while saving your shopping bag.");
+    } finally {
+      setIsSavingRecovery(false);
+    }
+  };
 
   if (!isMounted) {
     return (
@@ -144,7 +255,7 @@ export default function CartPage() {
                     </p>
                   )}
 
-                  <div className="flex items-baseline gap-2 mt-1.5">
+                  <div className="flex flex-wrap items-baseline gap-2 mt-1.5">
                     <span className="text-base font-bold text-neutral-900">
                       {formatINR(item.sellingPrice)}
                     </span>
@@ -153,6 +264,11 @@ export default function CartPage() {
                         {formatINR(item.mrp)}
                       </span>
                     )}
+                    {item.wholesaleDiscountPercent && item.wholesaleDiscountPercent > 0 ? (
+                      <span className="text-[10px] font-bold bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded border border-amber-300">
+                        B2B -{item.wholesaleDiscountPercent}%
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-4 mt-3">
@@ -196,7 +312,7 @@ export default function CartPage() {
           </div>
         </div>
 
-        {/* Right: Order Summary Card */}
+        {/* Right: Order Summary Card & Save Bag Recovery */}
         <div className="space-y-4">
           <div className="bg-white border border-neutral-300 rounded-[8px] p-5 shadow-sm space-y-4">
             <h2 className="font-serif text-lg font-bold text-neutral-900 pb-2 border-b border-neutral-200">
@@ -220,7 +336,7 @@ export default function CartPage() {
                   {remainingForFreeDelivery === 0 ? (
                     <span className="text-semantic-success font-bold">FREE</span>
                   ) : (
-                    "₹50"
+                    formatINR(baseShippingFee)
                   )}
                 </span>
               </div>
@@ -228,7 +344,7 @@ export default function CartPage() {
                 <span>Total Payable:</span>
                 <span>
                   {formatINR(
-                    totalSellingPrice + (remainingForFreeDelivery === 0 ? 0 : 50)
+                    totalSellingPrice + (remainingForFreeDelivery === 0 ? 0 : baseShippingFee)
                   )}
                 </span>
               </div>
@@ -256,9 +372,66 @@ export default function CartPage() {
 
             <div className="p-3 bg-neutral-50 rounded border border-neutral-200 text-[11px] text-neutral-600 space-y-1">
               <p className="font-semibold text-neutral-800">Secure 256-bit Encrypted Checkout</p>
-              <p>Supports Google Pay, PhonePe, UPI, RuPay Cards, Netbanking & Cash on Delivery (COD).</p>
+              <p>Supports Google Pay, PhonePe, UPI, RuPay Cards, Netbanking &amp; Cash on Delivery (COD).</p>
             </div>
           </div>
+
+          {/* Save Bag & Abandoned Cart Recovery Widget */}
+          <form
+            onSubmit={handleSaveBagForLater}
+            className="bg-white border border-neutral-300 rounded-[8px] p-4 shadow-sm space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-neutral-900">
+              <BookmarkCheck className="w-4 h-4 text-brand-primary flex-shrink-0" />
+              <span>Save Bag for Later / Cross-Device Link</span>
+            </div>
+            <p className="text-[11px] text-neutral-500">
+              Planning a bulk order later? Save these {totalCount} piece(s) to get a shareable restore link.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                required
+                value={recoveryContact}
+                onChange={(e) => setRecoveryContact(e.target.value)}
+                placeholder="Email or 10-digit WhatsApp no."
+                aria-label="Contact for saved bag recovery"
+                className="flex-1 min-w-0 px-3 py-2 text-xs bg-neutral-50 border border-neutral-300 rounded-[6px] focus:outline-none focus:border-brand-primary"
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                isLoading={isSavingRecovery}
+                className="whitespace-nowrap"
+              >
+                Save Bag
+              </Button>
+            </div>
+
+            {savedRecoveryUrl && (
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-[6px] space-y-1.5 text-[11px] text-emerald-900">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                  <span>Recovery Link Ready!</span>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200 rounded px-2 py-1">
+                  <span className="font-mono text-[10px] truncate">{savedRecoveryUrl}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(savedRecoveryUrl);
+                      toast.info("Recovery link copied!");
+                    }}
+                    className="text-brand-primary font-bold flex items-center gap-1 flex-shrink-0"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
         </div>
       </div>
 

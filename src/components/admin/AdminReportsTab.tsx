@@ -13,16 +13,24 @@ import {
   Package,
   Layers,
   Mail,
+  MessageCircle,
 } from "lucide-react";
 import { formatINR } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/lib/store/useToastStore";
 import { getCategoryDefinition } from "@/lib/constants/categories";
 import type { AnalyticsReport } from "@/types";
+import type { AbandonedCartRecord } from "@/lib/services/abandonedCart.service";
 
 export function AdminReportsTab() {
   const [data, setData] = useState<AnalyticsReport | null>(null);
   const [waitlistCounts, setWaitlistCounts] = useState<Record<string, number>>({});
+  const [abandonedSummary, setAbandonedSummary] = useState<{
+    abandonedCount: number;
+    recoveredCount: number;
+    recoverableRevenue: number;
+    recentAbandoned: AbandonedCartRecord[];
+  } | null>(null);
   const [newsletterStats, setNewsletterStats] = useState<{
     total: number;
     active: number;
@@ -35,10 +43,11 @@ export function AdminReportsTab() {
   const fetchAnalytics = async () => {
     setLoading(true);
     try {
-      const [res, newsRes, alertRes] = await Promise.all([
+      const [res, newsRes, alertRes, cartRes] = await Promise.all([
         fetch("/api/admin/reports"),
         fetch("/api/admin/newsletter"),
         fetch("/api/stock-alerts"),
+        fetch("/api/cart/recovery"),
       ]);
       if (res.ok) {
         const json = await res.json();
@@ -58,6 +67,12 @@ export function AdminReportsTab() {
         const alertJson = await alertRes.json();
         if (alertJson.success && alertJson.data?.pendingCounts) {
           setWaitlistCounts(alertJson.data.pendingCounts);
+        }
+      }
+      if (cartRes.ok) {
+        const cartJson = await cartRes.json();
+        if (cartJson.success && cartJson.data) {
+          setAbandonedSummary(cartJson.data);
         }
       }
     } catch {
@@ -398,6 +413,70 @@ export function AdminReportsTab() {
             Opted Out: {newsletterStats?.unsubscribed ?? 0}
           </div>
         </div>
+      </div>
+
+      {/* Abandoned / Recoverable Carts CRM */}
+      <div className="bg-white border border-neutral-300 rounded-[8px] p-4 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-neutral-200">
+          <div className="flex items-start gap-2.5">
+            <ShoppingCart className="w-5 h-5 text-brand-primary mt-0.5 flex-shrink-0" />
+            <div>
+              <h3 className="font-serif text-sm font-bold text-neutral-900">
+                Saved &amp; Abandoned Cart Recovery Pipeline
+              </h3>
+              <p className="text-xs text-neutral-500">
+                Shoppers who saved their handloom bag for later; cleared automatically on checkout.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 rounded font-semibold text-amber-900">
+              Pending: {abandonedSummary?.abandonedCount ?? 0} ({formatINR(abandonedSummary?.recoverableRevenue ?? 0)})
+            </span>
+            <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded font-semibold text-emerald-900">
+              Recovered: {abandonedSummary?.recoveredCount ?? 0}
+            </span>
+          </div>
+        </div>
+
+        {!abandonedSummary?.recentAbandoned || abandonedSummary.recentAbandoned.length === 0 ? (
+          <p className="text-xs text-neutral-500">
+            No pending saved or abandoned bags right now.
+          </p>
+        ) : (
+          <div className="divide-y divide-neutral-200 text-xs">
+            {abandonedSummary.recentAbandoned.slice(0, 8).map((rec) => {
+              const totalPcs = rec.items.reduce((s, i) => s + i.quantity, 0);
+              const recoveryPath = `/cart?recover=${rec.recoveryToken}`;
+              const waMsg = `Namaste from RA Universal! Your handloom bag (${totalPcs} pcs, ${formatINR(rec.subtotal)}) is saved and ready whenever you want to complete your order: https://ra-universal-5l4k.vercel.app${recoveryPath}`;
+              return (
+                <div key={rec.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-neutral-900">
+                      {rec.contactType === "phone" ? `+91 ${rec.contact}` : rec.contact}
+                      {rec.customerName ? ` (${rec.customerName})` : ""}
+                    </p>
+                    <p className="text-[11px] text-neutral-500">
+                      {totalPcs} pcs &bull; Bag Value:{" "}
+                      <strong className="font-mono text-neutral-800">{formatINR(rec.subtotal)}</strong>
+                    </p>
+                  </div>
+                  {rec.contactType === "phone" && (
+                    <a
+                      href={`https://wa.me/91${rec.contact}?text=${encodeURIComponent(waMsg)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-semibold text-[11px] self-start sm:self-auto"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Send WhatsApp Reminder</span>
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

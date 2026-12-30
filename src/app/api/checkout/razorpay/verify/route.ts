@@ -5,6 +5,7 @@ import { OrderService } from "@/lib/services/order.service";
 import { ProductService } from "@/lib/services/product.service";
 import { CouponService } from "@/lib/services/coupon.service";
 import { SettingsService } from "@/lib/services/settings.service";
+import { AbandonedCartService } from "@/lib/services/abandonedCart.service";
 
 export const dynamic = "force-dynamic";
 
@@ -127,6 +128,9 @@ export async function POST(request: NextRequest) {
     if (appliedCode) {
       await CouponService.incrementUsage(appliedCode);
     }
+
+    // Mark any saved/abandoned cart for this customer as recovered
+    AbandonedCartService.markRecoveredByContact([data.customerPhone, data.customerEmail]);
 
     return NextResponse.json({ success: true, data: order });
   } catch (err: any) {
