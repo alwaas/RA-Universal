@@ -15,6 +15,7 @@ import { AuditService } from "../services/audit.service";
 import { ProductService } from "../services/product.service";
 import { NewsletterService } from "../services/newsletter.service";
 import { BackupService } from "../services/backup.service";
+import { OfferService } from "../services/offer.service";
 import { checkRateLimit, resetRateLimit } from "../security/rateLimiter";
 import { getWholesaleUnitPrice, calculateGstBreakdown, getProductHSN } from "../pricing/wholesale";
 import { enquiryCreateSchema } from "../validation/enquiry.schema";
@@ -827,6 +828,36 @@ it("Backup Service Export", "Generate sanitized full store snapshot without expo
   expect(serializedData.includes("passwordHash")).toBe(false);
   expect(serializedData.includes("$2b$")).toBe(false);
   expect(serializedData.includes("$2a$")).toBe(false);
+});
+
+it("Reports Analytics Enhancement", "Compute 4-week rolling revenue buckets and canonical category IDs", async () => {
+  const analytics = await ReportsService.getAnalytics();
+
+  expect(analytics.weeklyRevenue.length).toBe(4);
+  expect(analytics.weeklyRevenue[3].week.includes("This Week")).toBe(true);
+  expect(Array.isArray(analytics.categoryBreakdown)).toBe(true);
+  expect(Array.isArray(analytics.lowStockProducts)).toBe(true);
+});
+
+it("Offer Popup CMS", "Update promotional offer headline, description, and coupon code cleanly", async () => {
+  const original = await OfferService.getActiveOffer();
+  expect(original).toBeDefined();
+
+  const updated = await OfferService.updateOffer(original!.id, {
+    title: "Monsoon Weaver Sale Free Shipping",
+    couponCode: "monsoon50",
+    description: "Save extra on handwoven dupattas and cotton gamchas.",
+  });
+
+  expect(updated.title).toBe("Monsoon Weaver Sale Free Shipping");
+  expect(updated.couponCode).toBe("MONSOON50");
+
+  // Restore original copy
+  await OfferService.updateOffer(original!.id, {
+    title: original!.title,
+    couponCode: original!.couponCode,
+    description: original!.description,
+  });
 });
 
 async function run() {

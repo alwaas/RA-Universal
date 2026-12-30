@@ -216,6 +216,21 @@ export function AdminReportsTab() {
               Peak: {formatINR(maxDailyAmount)}
             </span>
           </div>
+
+          {/* 4-Week Rolling Revenue Strip */}
+          {data?.weeklyRevenue && data.weeklyRevenue.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-neutral-100">
+              {data.weeklyRevenue.map((wk) => (
+                <div key={wk.week} className="p-2 bg-neutral-50 rounded border border-neutral-200 text-[11px]">
+                  <span className="text-neutral-500 block truncate">{wk.week}</span>
+                  <span className="font-mono font-bold text-neutral-900">
+                    {formatINR(wk.amount)}
+                  </span>
+                  <span className="text-neutral-400 ml-1">({wk.count})</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Category Share */}

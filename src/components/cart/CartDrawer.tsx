@@ -26,6 +26,25 @@ export const CartDrawer: React.FC = () => {
   } = useCartStore();
 
   const [showInterceptModal, setShowInterceptModal] = useState(false);
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(499);
+  const [baseShippingFee, setBaseShippingFee] = useState(49);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && json.data) {
+          if (typeof json.data.freeShippingThreshold === "number") {
+            setFreeShippingThreshold(json.data.freeShippingThreshold);
+          }
+          if (typeof json.data.shippingFee === "number") {
+            setBaseShippingFee(json.data.shippingFee);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -45,12 +64,11 @@ export const CartDrawer: React.FC = () => {
   const totalSellingPrice = getTotalSellingPrice();
   const totalSavings = getTotalSavings();
 
-  const FREE_DELIVERY_THRESHOLD = 799;
-  const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - totalSellingPrice);
-  const deliveryProgress = Math.min(
-    100,
-    Math.round((totalSellingPrice / FREE_DELIVERY_THRESHOLD) * 100)
-  );
+  const remainingForFreeDelivery = Math.max(0, freeShippingThreshold - totalSellingPrice);
+  const deliveryProgress =
+    freeShippingThreshold <= 0
+      ? 100
+      : Math.min(100, Math.round((totalSellingPrice / freeShippingThreshold) * 100));
 
   const orderItems = items.map((i) => ({
     title: i.title,
@@ -237,7 +255,7 @@ export const CartDrawer: React.FC = () => {
                     {remainingForFreeDelivery === 0 ? (
                       <span className="text-semantic-success font-semibold">FREE</span>
                     ) : (
-                      "₹50"
+                      formatINR(baseShippingFee)
                     )}
                   </span>
                 </div>
@@ -245,7 +263,7 @@ export const CartDrawer: React.FC = () => {
                   <span>Payable Amount:</span>
                   <span>
                     {formatINR(
-                      totalSellingPrice + (remainingForFreeDelivery === 0 ? 0 : 50)
+                      totalSellingPrice + (remainingForFreeDelivery === 0 ? 0 : baseShippingFee)
                     )}
                   </span>
                 </div>

@@ -167,6 +167,12 @@ function AdminDashboardContent() {
   // Offers state
   const [offer, setOffer] = useState<OfferState | null>(null);
   const [isTogglingOffer, setIsTogglingOffer] = useState(false);
+  const [isSavingOffer, setIsSavingOffer] = useState(false);
+  const [offerForm, setOfferForm] = useState({
+    title: "",
+    couponCode: "",
+    description: "",
+  });
 
   // Enquiries state
   const [enquiries, setEnquiries] = useState<EnquiryItem[]>([]);
@@ -225,6 +231,11 @@ function AdminDashboardContent() {
       const data = await res.json();
       if (data.success && data.data) {
         setOffer(data.data);
+        setOfferForm({
+          title: data.data.title || "",
+          couponCode: data.data.couponCode || "",
+          description: data.data.description || "",
+        });
       }
     } catch {
       console.warn("Could not fetch active offer");
@@ -1295,6 +1306,41 @@ function AdminDashboardContent() {
     }
   };
 
+  // Save Offer Copy & Coupon Details
+  const handleSaveOfferDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offer) return;
+    setIsSavingOffer(true);
+
+    try {
+      const res = await fetch(`/api/admin/offers/${offer.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: offerForm.title,
+          couponCode: offerForm.couponCode,
+          description: offerForm.description,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        setOffer(json.data);
+        setOfferForm({
+          title: json.data.title,
+          couponCode: json.data.couponCode,
+          description: json.data.description,
+        });
+        toast.success("Offer popup details updated & saved!");
+      } else {
+        toast.error(json?.error?.message || "Failed to update offer details.");
+      }
+    } catch {
+      toast.error("Network error while saving offer details.");
+    } finally {
+      setIsSavingOffer(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -1750,42 +1796,77 @@ function AdminDashboardContent() {
           </div>
 
           {offer && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-              <div className="space-y-4">
-                <div>
-                  <span className="text-xs font-semibold text-neutral-500 uppercase">Offer Title</span>
-                  <p className="text-base font-bold text-neutral-900 mt-0.5">{offer.title}</p>
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+              <form onSubmit={handleSaveOfferDetails} className="space-y-4">
+                <Input
+                  label="Offer Headline *"
+                  required
+                  value={offerForm.title}
+                  onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })}
+                  placeholder="First Order Free Delivery Across India"
+                />
+
+                <Input
+                  label="Coupon Code *"
+                  required
+                  value={offerForm.couponCode}
+                  onChange={(e) =>
+                    setOfferForm({ ...offerForm, couponCode: e.target.value.toUpperCase() })
+                  }
+                  placeholder="FIRSTFREE"
+                />
 
                 <div>
-                  <span className="text-xs font-semibold text-neutral-500 uppercase">Coupon Code</span>
-                  <p className="font-mono text-lg font-bold text-brand-primary mt-0.5">{offer.couponCode}</p>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Description Copy *
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={offerForm.description}
+                    onChange={(e) =>
+                      setOfferForm({ ...offerForm, description: e.target.value })
+                    }
+                    className="w-full p-2.5 text-xs bg-white border border-neutral-300 rounded-[6px] focus:outline-none focus:border-brand-primary"
+                  />
                 </div>
 
-                <div>
-                  <span className="text-xs font-semibold text-neutral-500 uppercase">Description Copy</span>
-                  <p className="text-xs text-neutral-700 mt-0.5 leading-relaxed">{offer.description}</p>
-                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-neutral-700">Popup Status:</span>
+                    <Badge color={offer.isPopupActive ? "green" : "gray"}>
+                      {offer.isPopupActive ? "Live on Storefront" : "Deactivated"}
+                    </Badge>
+                  </div>
 
-                <div className="flex items-center gap-2 pt-2">
-                  <span className="text-xs font-semibold text-neutral-700">Popup Status:</span>
-                  <Badge color={offer.isPopupActive ? "green" : "gray"}>
-                    {offer.isPopupActive ? "Live on Storefront" : "Deactivated"}
-                  </Badge>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    isLoading={isSavingOffer}
+                  >
+                    Save Offer Copy
+                  </Button>
                 </div>
-              </div>
+              </form>
 
-              {/* Offer Preview Box */}
+              {/* Live Offer Preview Box */}
               <div className="bg-brand-secondary/40 border-2 border-dashed border-brand-primary/40 rounded-[12px] p-6 text-center space-y-3">
                 <Gift className="w-8 h-8 text-brand-primary mx-auto" />
                 <span className="text-[10px] font-bold text-accent-gold uppercase tracking-widest block">
-                  Preview in Modal
+                  Live Modal Preview
                 </span>
-                <h4 className="font-serif text-lg font-bold text-neutral-900">{offer.title}</h4>
+                <h4 className="font-serif text-lg font-bold text-neutral-900">
+                  {offerForm.title || offer.title}
+                </h4>
                 <div className="p-2.5 bg-white border border-brand-primary/30 rounded inline-block">
-                  <span className="font-mono font-bold text-brand-primary tracking-wider">{offer.couponCode}</span>
+                  <span className="font-mono font-bold text-brand-primary tracking-wider">
+                    {offerForm.couponCode || offer.couponCode}
+                  </span>
                 </div>
-                <p className="text-[11px] text-neutral-600 max-w-xs mx-auto">{offer.description}</p>
+                <p className="text-[11px] text-neutral-600 max-w-xs mx-auto">
+                  {offerForm.description || offer.description}
+                </p>
               </div>
             </div>
           )}

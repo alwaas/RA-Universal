@@ -92,4 +92,50 @@ export class OfferService {
     saveStoredOffer(current);
     return true;
   }
+
+  /**
+   * Updates the promotional popup copy, coupon code, banner image, or active state.
+   */
+  static async updateOffer(
+    offerId: string,
+    updates: Partial<Omit<OfferData, "id">>
+  ): Promise<OfferData> {
+    const current = getStoredOffer();
+    const updated: OfferData = {
+      ...current,
+      id: offerId || current.id,
+      title: updates.title !== undefined ? updates.title.trim() : current.title,
+      description:
+        updates.description !== undefined ? updates.description.trim() : current.description,
+      couponCode:
+        updates.couponCode !== undefined
+          ? updates.couponCode.trim().toUpperCase()
+          : current.couponCode,
+      bannerImageUrl:
+        updates.bannerImageUrl !== undefined ? updates.bannerImageUrl : current.bannerImageUrl,
+      isPopupActive:
+        updates.isPopupActive !== undefined ? updates.isPopupActive : current.isPopupActive,
+    };
+
+    const alive = await isDatabaseAlive();
+    if (alive && db) {
+      try {
+        await db
+          .update(offers)
+          .set({
+            title: updated.title,
+            description: updated.description,
+            couponCode: updated.couponCode,
+            bannerImageUrl: updated.bannerImageUrl,
+            isPopupActive: updated.isPopupActive,
+          })
+          .where(eq(offers.id, updated.id));
+      } catch (err) {
+        console.warn("[OfferService] DB updateOffer failed, using persistent store:", err);
+      }
+    }
+
+    saveStoredOffer(updated);
+    return updated;
+  }
 }
