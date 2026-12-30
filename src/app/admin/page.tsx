@@ -155,6 +155,8 @@ function AdminDashboardContent() {
   // Health and Password Rotation state (Req 5, 6, 10)
   const [healthData, setHealthData] = useState<any>(null);
   const [isLoadingHealth, setIsLoadingHealth] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: "",
     newPassword: "",
@@ -194,6 +196,7 @@ function AdminDashboardContent() {
 
   // Real-Time Sync state & tracker refs
   const [isManualSyncing, setIsManualSyncing] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const prevEnquiriesCountRef = React.useRef<number>(0);
   const prevOrdersCountRef = React.useRef<number>(0);
   const prevCustomersCountRef = React.useRef<number>(0);
@@ -267,6 +270,47 @@ function AdminDashboardContent() {
       console.warn("Failed to load admin health diagnostics");
     } finally {
       if (!isSilent) setIsLoadingHealth(false);
+    }
+  };
+
+  const fetchAuditLogs = async () => {
+    try {
+      setIsLoadingAudit(true);
+      const res = await fetch("/api/admin/audit?limit=40");
+      const data = await res.json();
+      if (res.ok && data.success && Array.isArray(data.data)) {
+        setAuditLogs(data.data);
+      }
+    } catch {
+      console.warn("Failed to load audit logs");
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    try {
+      setIsExportingBackup(true);
+      const res = await fetch("/api/admin/backup");
+      if (!res.ok) {
+        toast.error("Failed to generate sanitized backup snapshot.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `ra-universal-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Sanitized JSON store backup downloaded!");
+      fetchAuditLogs();
+    } catch {
+      toast.error("Network error while exporting store backup.");
+    } finally {
+      setIsExportingBackup(false);
     }
   };
 
@@ -625,6 +669,7 @@ function AdminDashboardContent() {
     });
     if (activeTab === "security") {
       fetchAdminHealth(false);
+      fetchAuditLogs();
     }
 
     const interval = setInterval(() => {
@@ -2327,7 +2372,7 @@ function AdminDashboardContent() {
                 onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
               />
 
-              <Button
+                <Button
                 type="submit"
                 variant="primary"
                 size="sm"
@@ -2338,6 +2383,98 @@ function AdminDashboardContent() {
                 <span>Update Admin Password</span>
               </Button>
             </form>
+          </div>
+
+          {/* Database Backup & Disaster Recovery Export Card */}
+          <div className="bg-white border border-neutral-300/80 rounded-[8px] p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Download className="w-5 h-5 text-brand-primary" />
+                <h2 className="font-serif text-lg font-bold text-neutral-900">
+                  Database Backup &amp; Recovery Export
+                </h2>
+              </div>
+              <p className="text-xs text-neutral-600 max-w-2xl">
+                Download a complete, sanitized JSON snapshot of products, orders, B2B quotations, coupons, enquiries, settings, and customer directories. Password hashes and gateway signatures are automatically scrubbed.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadBackup}
+              isLoading={isExportingBackup}
+              className="flex items-center gap-1.5 flex-shrink-0 border-brand-primary text-brand-primary hover:bg-brand-cream/40"
+            >
+              <Download className="w-4 h-4" />
+              <span>Export JSON Backup</span>
+            </Button>
+          </div>
+
+          {/* Security & Admin Audit Trail Card */}
+          <div className="bg-white border border-neutral-300/80 rounded-[8px] p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
+              <div>
+                <h2 className="font-serif text-lg font-bold text-neutral-900">
+                  Admin Activity &amp; Security Audit Trail
+                </h2>
+                <p className="text-xs text-neutral-500">
+                  Immutable log of order updates, stock cancellations, product changes, and quotation approvals.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={fetchAuditLogs}
+                isLoading={isLoadingAudit}
+                className="flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh</span>
+              </Button>
+            </div>
+
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-neutral-500 py-4">
+                No admin mutation audit logs recorded yet. Changes to orders, products, quotations, or settings will appear here automatically.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-neutral-100 border-b border-neutral-200 text-neutral-700 font-semibold uppercase tracking-wider text-[10px]">
+                      <th className="py-2.5 px-3">Timestamp</th>
+                      <th className="py-2.5 px-3">Action</th>
+                      <th className="py-2.5 px-3">Actor</th>
+                      <th className="py-2.5 px-3">Target</th>
+                      <th className="py-2.5 px-3">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-neutral-50">
+                        <td className="py-2.5 px-3 text-[11px] text-neutral-500 whitespace-nowrap font-mono">
+                          {new Date(log.createdAt).toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded bg-neutral-100 border border-neutral-300 font-mono text-[10px] font-bold text-neutral-800">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] text-neutral-800">
+                          {log.actorName} ({log.actorRole})
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] font-mono text-neutral-600">
+                          {log.targetType}:{String(log.targetId).slice(0, 14)}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] text-neutral-700">{log.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

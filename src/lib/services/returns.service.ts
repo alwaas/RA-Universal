@@ -1,4 +1,5 @@
 import { PersistentStore } from "@/lib/storage/persistentStore";
+import { OrderService } from "@/lib/services/order.service";
 import type { ReturnRequest, ReturnStatus } from "@/types";
 
 const RETURNS_STORAGE_KEY = "returns.json";
@@ -55,6 +56,11 @@ export class ReturnsService {
     return newRequest;
   }
 
+  static async getById(id: string): Promise<ReturnRequest | null> {
+    const list = this.getStore();
+    return list.find((r) => r.id === id) || null;
+  }
+
   static async updateStatus(
     id: string,
     status: ReturnStatus,
@@ -64,6 +70,7 @@ export class ReturnsService {
     const idx = list.findIndex((r) => r.id === id);
     if (idx === -1) return false;
 
+    const previousStatus = list[idx].status;
     list[idx] = {
       ...list[idx],
       status,
@@ -71,6 +78,19 @@ export class ReturnsService {
       updatedAt: new Date().toISOString(),
     };
     this.saveStore(list);
+
+    // Synchronize linked order payment status when a refund resolution completes
+    if (
+      status === "refunded" &&
+      previousStatus !== "refunded" &&
+      list[idx].resolution === "refund"
+    ) {
+      const linkedOrder = await OrderService.getOrderByNumber(list[idx].orderNumber);
+      if (linkedOrder && linkedOrder.paymentStatus !== "refunded") {
+        await OrderService.updateOrderStatus(linkedOrder.id, undefined, "refunded");
+      }
+    }
+
     return true;
   }
 }

@@ -2,6 +2,7 @@ import { eq, desc, and } from "drizzle-orm";
 import { db, isDatabaseAlive } from "@/db";
 import { productReviews } from "@/db/schema";
 import { PersistentStore } from "@/lib/storage/persistentStore";
+import { OrderService } from "@/lib/services/order.service";
 import type { ProductReview } from "@/types";
 
 const REVIEWS_STORAGE_KEY = "reviews.json";
@@ -101,7 +102,7 @@ export class ReviewService {
       rating: Math.max(1, Math.min(5, Math.round(payload.rating))),
       title: payload.title?.trim() || undefined,
       comment: payload.comment.trim(),
-      isVerifiedPurchase: payload.isVerifiedPurchase ?? true,
+      isVerifiedPurchase: payload.isVerifiedPurchase ?? false,
       isApproved: true,
       createdAt: new Date().toISOString(),
     };
@@ -130,5 +131,26 @@ export class ReviewService {
     }
 
     return newReview;
+  }
+
+  /**
+   * Verifies whether an authenticated customer has at least one non-cancelled
+   * order containing the target product.
+   */
+  static async hasCustomerPurchasedProduct(
+    productId: string,
+    customer: { userId?: string; phone?: string; email?: string }
+  ): Promise<boolean> {
+    if (!customer.userId && !customer.phone && !customer.email) {
+      return false;
+    }
+
+    const customerOrders = await OrderService.getOrdersForCustomer(customer);
+    return customerOrders.some(
+      (ord) =>
+        ord.orderStatus !== "cancelled" &&
+        Array.isArray(ord.items) &&
+        ord.items.some((item) => item.productId === productId)
+    );
   }
 }

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SettingsService } from "@/lib/services/settings.service";
 import { requireAdminSession } from "@/lib/auth/rbac";
+import { AuditService } from "@/lib/services/audit.service";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,17 @@ export async function PATCH(req: NextRequest) {
 
     const body = await req.json();
     const updated = await SettingsService.updateSettings(body);
+
+    await AuditService.record({
+      action: "SETTINGS_UPDATED",
+      actorId: auth.user.userId,
+      actorName: auth.user.fullName,
+      actorRole: auth.user.role,
+      targetType: "settings",
+      targetId: "store-settings",
+      summary: `Updated store config keys: ${Object.keys(body || {}).join(", ")}`,
+    });
+
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     console.error("[SettingsAPI] Failed to update settings:", error);

@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Package,
   Layers,
+  Mail,
 } from "lucide-react";
 import { formatINR } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
@@ -21,12 +22,22 @@ import type { AnalyticsReport } from "@/types";
 
 export function AdminReportsTab() {
   const [data, setData] = useState<AnalyticsReport | null>(null);
+  const [newsletterStats, setNewsletterStats] = useState<{
+    total: number;
+    active: number;
+    unsubscribed: number;
+    wholesaleActive: number;
+    retailActive: number;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchAnalytics = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/reports");
+      const [res, newsRes] = await Promise.all([
+        fetch("/api/admin/reports"),
+        fetch("/api/admin/newsletter"),
+      ]);
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
@@ -34,6 +45,12 @@ export function AdminReportsTab() {
         }
       } else {
         toast.error("Failed to load business analytics.");
+      }
+      if (newsRes.ok) {
+        const newsJson = await newsRes.json();
+        if (newsJson.success && newsJson.data?.stats) {
+          setNewsletterStats(newsJson.data.stats);
+        }
       }
     } catch {
       toast.error("Network error while loading analytics.");
@@ -323,6 +340,35 @@ export function AdminReportsTab() {
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Newsletter Audience Summary */}
+      <div className="bg-white border border-neutral-300 rounded-[8px] p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <Mail className="w-5 h-5 text-brand-primary mt-0.5 flex-shrink-0" />
+          <div>
+            <h3 className="font-serif text-sm font-bold text-neutral-900">
+              Newsletter &amp; B2B Rate Alert Subscribers
+            </h3>
+            <p className="text-xs text-neutral-500">
+              Live opt-in / opt-out mailing breakdown managed via Footer dispatch controls.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <div className="px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded font-semibold text-emerald-900">
+            Active: {newsletterStats?.active ?? 0}
+          </div>
+          <div className="px-3 py-1.5 bg-blue-50 border border-blue-200 rounded font-semibold text-blue-900">
+            B2C Retail: {newsletterStats?.retailActive ?? 0}
+          </div>
+          <div className="px-3 py-1.5 bg-amber-50 border border-amber-200 rounded font-semibold text-amber-900">
+            B2B Wholesale: {newsletterStats?.wholesaleActive ?? 0}
+          </div>
+          <div className="px-3 py-1.5 bg-neutral-100 border border-neutral-200 rounded font-semibold text-neutral-700">
+            Opted Out: {newsletterStats?.unsubscribed ?? 0}
+          </div>
         </div>
       </div>
     </div>

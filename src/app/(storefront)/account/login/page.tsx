@@ -19,6 +19,15 @@ function LoginForm() {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
+  // Password Recovery State
+  const [mode, setMode] = useState<"login" | "reset_step1" | "reset_step2">("login");
+  const [resetIdentifier, setResetIdentifier] = useState("");
+  const [registeredPhone, setRegisteredPhone] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [resetAccountLabel, setResetAccountLabel] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+
   const getNoticeMessage = () => {
     if (errorParam === "expired") {
       return "Your session has expired. Please sign in again to continue.";
@@ -62,20 +71,92 @@ function LoginForm() {
     }
   };
 
+  const handleInitiateReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "initiate",
+          identifier: resetIdentifier,
+          registeredPhone,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.data?.resetToken) {
+        setResetToken(data.data.resetToken);
+        setResetAccountLabel(`${data.data.fullName} (${data.data.maskedPhone})`);
+        setMode("reset_step2");
+        setSuccessMessage("Account verified! Enter your new password below.");
+      } else {
+        setErrorMessage(data.error?.message || "Could not verify account details.");
+      }
+    } catch {
+      setErrorMessage("Network error verifying account recovery.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCompleteReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword !== confirmNewPassword) {
+      setErrorMessage("New password and confirmation do not match.");
+      return;
+    }
+    setIsLoading(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+    try {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "complete",
+          resetToken,
+          newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setMode("login");
+        setIdentifier(resetIdentifier || registeredPhone);
+        setPassword("");
+        setNewPassword("");
+        setConfirmNewPassword("");
+        setSuccessMessage("Password reset complete! Please sign in with your new password.");
+      } else {
+        setErrorMessage(data.error?.message || "Failed to reset password.");
+      }
+    } catch {
+      setErrorMessage("Network error resetting password.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const notice = getNoticeMessage();
 
   return (
     <div className="bg-white border border-neutral-300 rounded-[12px] p-6 sm:p-8 shadow-sm space-y-6">
       <div className="text-center space-y-1">
         <h1 className="font-serif text-2xl font-bold text-neutral-900">
-          Welcome Back
+          {mode === "login" ? "Welcome Back" : "Reset Account Password"}
         </h1>
         <p className="text-xs text-neutral-500">
-          Sign in to access your saved profile and order tracking
+          {mode === "login"
+            ? "Sign in to access your saved addresses, wholesale quotes, and order tracking"
+            : mode === "reset_step1"
+            ? "Verify your registered mobile number to issue a secure reset token"
+            : `Verified for ${resetAccountLabel}`}
         </p>
       </div>
 
-      {notice && !errorMessage && (
+      {notice && !errorMessage && mode === "login" && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-xs text-amber-900 rounded-[8px] flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-amber-700 flex-shrink-0" />
           <span>{notice}</span>
@@ -96,34 +177,122 @@ function LoginForm() {
         </div>
       )}
 
-      <form onSubmit={handleLogin} className="space-y-4">
-        <Input
-          label="Phone Number or Email"
-          required
-          placeholder="e.g. 7388553867 or user@example.com"
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-        />
+      {mode === "login" && (
+        <form onSubmit={handleLogin} className="space-y-4">
+          <Input
+            label="Phone Number or Email"
+            required
+            placeholder="e.g. 9830123456 or user@example.com"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+          />
 
-        <Input
-          label="Password"
-          type="password"
-          required
-          placeholder="••••••••"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+          <div className="space-y-1">
+            <Input
+              label="Password"
+              type="password"
+              required
+              placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMessage("");
+                  setSuccessMessage("");
+                  setMode("reset_step1");
+                }}
+                className="text-[11px] font-semibold text-brand-primary hover:underline"
+              >
+                Forgot Password?
+              </button>
+            </div>
+          </div>
 
-        <Button
-          type="submit"
-          variant="primary"
-          size="lg"
-          isLoading={isLoading}
-          className="w-full"
-        >
-          Sign In
-        </Button>
-      </form>
+          <Button type="submit" variant="primary" size="lg" isLoading={isLoading} className="w-full">
+            Sign In
+          </Button>
+        </form>
+      )}
+
+      {mode === "reset_step1" && (
+        <form onSubmit={handleInitiateReset} className="space-y-4">
+          <Input
+            label="Registered Phone or Email *"
+            required
+            placeholder="e.g. 9830123456 or user@example.com"
+            value={resetIdentifier}
+            onChange={(e) => setResetIdentifier(e.target.value)}
+          />
+          <Input
+            label="Confirm 10-Digit Mobile Number *"
+            required
+            maxLength={10}
+            placeholder="e.g. 9830123456"
+            value={registeredPhone}
+            onChange={(e) => setRegisteredPhone(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => {
+                setMode("login");
+                setErrorMessage("");
+              }}
+              className="flex-1"
+            >
+              Back
+            </Button>
+            <Button type="submit" variant="primary" size="md" isLoading={isLoading} className="flex-1">
+              Verify Account
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {mode === "reset_step2" && (
+        <form onSubmit={handleCompleteReset} className="space-y-4">
+          <Input
+            label="New Password (min 6 chars) *"
+            type="password"
+            required
+            minLength={6}
+            placeholder="••••••••"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+          <Input
+            label="Confirm New Password *"
+            type="password"
+            required
+            minLength={6}
+            placeholder="••••••••"
+            value={confirmNewPassword}
+            onChange={(e) => setConfirmNewPassword(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => {
+                setMode("login");
+                setErrorMessage("");
+              }}
+              className="flex-1"
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="md" isLoading={isLoading} className="flex-1">
+              Update Password
+            </Button>
+          </div>
+        </form>
+      )}
 
       <div className="text-center text-xs text-neutral-600 border-t border-neutral-100 pt-4">
         Don&apos;t have an account?{" "}

@@ -1,11 +1,12 @@
 /** @type {import('next').NextConfig} */
 const cspHeader = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-eval' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-eval' 'unsafe-inline' https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' blob: data: https://images.unsplash.com https://res.cloudinary.com https://*.supabase.co",
+  "img-src 'self' blob: data: https://images.unsplash.com https://res.cloudinary.com https://*.supabase.co https://cdn.razorpay.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "connect-src 'self' https://*.supabase.co https://res.cloudinary.com https://api.cloudinary.com",
+  "connect-src 'self' https://*.supabase.co https://res.cloudinary.com https://api.cloudinary.com https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com",
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com",
   "frame-ancestors 'self'",
   "form-action 'self' https://wa.me",
 ].join('; ');
@@ -14,6 +15,7 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false, // Security: suppress X-Powered-By: Next.js
   images: {
+    formats: ['image/avif', 'image/webp'],
     remotePatterns: [
       {
         protocol: 'https',

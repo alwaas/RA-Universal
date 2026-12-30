@@ -2,7 +2,11 @@ import bcrypt from "bcryptjs";
 import { eq, or, desc } from "drizzle-orm";
 import { db, isDatabaseAlive } from "@/db";
 import { users } from "@/db/schema";
-import { createSessionToken } from "@/lib/auth/session";
+import {
+  createSessionToken,
+  createPasswordResetToken,
+  verifyPasswordResetToken,
+} from "@/lib/auth/session";
 import { PersistentStore } from "@/lib/storage/persistentStore";
 import type { SignupInput } from "@/lib/validation/auth.schema";
 import type { SessionUser, CustomerProfile, UserRole } from "@/types";
@@ -479,18 +483,19 @@ export class AuthService {
   }
 
   /**
-   * Rotates an administrator's or customer's password.
+   * Rotates an administrator's or customer's password across both PostgreSQL and local store.
    */
   static async rotatePassword(
     userId: string,
     currentPassword: string,
     newPassword: string
   ): Promise<boolean> {
-    if (newPassword.length < 8) {
-      throw new Error("New password must be at least 8 characters long.");
+    if (newPassword.length < 6) {
+      throw new Error("New password must be at least 6 characters long.");
     }
 
-    if (db) {
+    const alive = await isDatabaseAlive();
+    if (alive && db) {
       try {
         const user = await db.query.users.findFirst({
           where: eq(users.id, userId),
@@ -511,26 +516,137 @@ export class AuthService {
             })
             .where(eq(users.id, userId));
 
+          const usersMap = getStoredUsers();
+          const stored = usersMap.get(userId);
+          if (stored) {
+            stored.passwordHash = newHash;
+            usersMap.set(userId, stored);
+            saveStoredUsers(usersMap);
+          }
+
           return true;
         }
       } catch (err: any) {
         if (err.message && err.message.includes("Current password")) {
           throw err;
         }
-        console.warn("[AuthService] DB rotatePassword failed, updating in-memory:", err?.message || err);
+        console.warn("[AuthService] DB rotatePassword failed, updating persistent store:", err?.message || err);
       }
     }
 
-    const inMem = inMemoryUsers.get(userId);
-    if (inMem) {
-      const isValid = await this.verifyPassword(currentPassword, inMem.passwordHash);
+    const usersMap = getStoredUsers();
+    const stored = usersMap.get(userId);
+    if (!stored) {
+      throw new Error("Account record not found.");
+    }
+
+    if (stored.passwordHash) {
+      const isValid = await this.verifyPassword(currentPassword, stored.passwordHash);
       if (!isValid) {
         throw new Error("Current password verification failed.");
       }
-      inMem.passwordHash = await this.hashPassword(newPassword);
-      return true;
     }
 
+    stored.passwordHash = await this.hashPassword(newPassword);
+    usersMap.set(userId, stored);
+    saveStoredUsers(usersMap);
+    return true;
+  }
+
+  /**
+   * Verifies account ownership via registered identifier + phone and issues a 15-min reset token.
+   */
+  static async initiatePasswordReset(
+    identifier: string,
+    registeredPhone: string
+  ): Promise<{ resetToken: string; fullName: string; maskedPhone: string }> {
+    const cleanIdent = identifier.trim().toLowerCase();
+    const cleanPhone = registeredPhone.replace(/^\+?91[\s-]?/, "").replace(/\D/g, "").slice(-10);
+
+    if (!cleanIdent || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      throw new Error("Please enter a valid phone/email and 10-digit registered mobile number.");
+    }
+
+    const alive = await isDatabaseAlive();
+    if (alive && db) {
+      try {
+        const user = await db.query.users.findFirst({
+          where: or(eq(users.phone, cleanIdent), eq(users.email, cleanIdent)),
+        });
+        if (user) {
+          const userPhone10 = user.phone.replace(/\D/g, "").slice(-10);
+          if (userPhone10 !== cleanPhone) {
+            throw new Error("Registered phone number does not match this account.");
+          }
+          const resetToken = await createPasswordResetToken(user.id, userPhone10);
+          return {
+            resetToken,
+            fullName: user.fullName,
+            maskedPhone: `******${userPhone10.slice(-4)}`,
+          };
+        }
+      } catch (err: any) {
+        if (err.message?.includes("does not match")) throw err;
+        console.warn("[AuthService] DB initiatePasswordReset fallback:", err?.message || err);
+      }
+    }
+
+    const usersMap = getStoredUsers();
+    for (const u of Array.from(usersMap.values())) {
+      const matchesIdent =
+        u.phone === cleanIdent || (u.email && u.email.toLowerCase() === cleanIdent);
+      if (matchesIdent) {
+        const userPhone10 = u.phone.replace(/\D/g, "").slice(-10);
+        if (userPhone10 !== cleanPhone) {
+          throw new Error("Registered phone number does not match this account.");
+        }
+        const resetToken = await createPasswordResetToken(u.id, userPhone10);
+        return {
+          resetToken,
+          fullName: u.fullName,
+          maskedPhone: `******${userPhone10.slice(-4)}`,
+        };
+      }
+    }
+
+    throw new Error("No customer account found matching those details.");
+  }
+
+  /**
+   * Completes a password reset after verifying the short-lived signed reset token.
+   */
+  static async completePasswordReset(resetToken: string, newPassword: string): Promise<boolean> {
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error("New password must be at least 6 characters long.");
+    }
+
+    const claims = await verifyPasswordResetToken(resetToken);
+    if (!claims) {
+      throw new Error("Reset token is invalid or has expired. Please restart recovery.");
+    }
+
+    const newHash = await this.hashPassword(newPassword);
+
+    const alive = await isDatabaseAlive();
+    if (alive && db) {
+      try {
+        await db
+          .update(users)
+          .set({ passwordHash: newHash, updatedAt: new Date() })
+          .where(eq(users.id, claims.userId));
+      } catch (err) {
+        console.warn("[AuthService] DB completePasswordReset fallback:", err);
+      }
+    }
+
+    const usersMap = getStoredUsers();
+    const stored = usersMap.get(claims.userId);
+    if (!stored) {
+      throw new Error("Customer account record could not be located.");
+    }
+    stored.passwordHash = newHash;
+    usersMap.set(claims.userId, stored);
+    saveStoredUsers(usersMap);
     return true;
   }
 

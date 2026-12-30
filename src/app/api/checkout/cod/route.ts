@@ -4,6 +4,7 @@ import { OrderService } from "@/lib/services/order.service";
 import { ProductService } from "@/lib/services/product.service";
 import { CouponService } from "@/lib/services/coupon.service";
 import { SettingsService } from "@/lib/services/settings.service";
+import { enforceRateLimit } from "@/lib/security/rateLimiter";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,9 @@ const codSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, "checkout_cod", 20, 10 * 60 * 1000);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const data = codSchema.parse(body);
@@ -100,11 +104,7 @@ export async function POST(request: NextRequest) {
       notes: data.notes,
     });
 
-    // Deduct stock for ordered products
-    for (const item of verifiedItems) {
-      await ProductService.decrementStock(item.productId, item.quantity);
-    }
-
+    // Stock decrement is handled internally inside OrderService.createOrder
     // Increment coupon usage if applied
     if (appliedCode) {
       await CouponService.incrementUsage(appliedCode);

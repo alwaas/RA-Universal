@@ -202,8 +202,8 @@ export default function ReturnsPortalPage() {
               >
                 <option value="damaged_in_transit">Damaged in Transit / Torn Packaging</option>
                 <option value="defective_weave">Handloom Weave Flaw / Thread Snag</option>
-                <option value="incorrect_item_sent">Received Wrong Color or Product</option>
-                <option value="color_mismatch">Color Differs Significantly From Photo</option>
+                <option value="wrong_item">Received Wrong Color or Product</option>
+                <option value="color_variance">Color Differs Significantly From Photo</option>
                 <option value="other">Other Concern</option>
               </select>
             </div>

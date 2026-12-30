@@ -129,7 +129,10 @@ export class PaymentService {
         .update(`${razorpayOrderId}|${razorpayPaymentId}`)
         .digest("hex");
 
-      return generatedSignature === razorpaySignature;
+      const a = Buffer.from(generatedSignature, "utf8");
+      const b = Buffer.from(razorpaySignature || "", "utf8");
+      if (a.length !== b.length) return false;
+      return crypto.timingSafeEqual(a, b);
     } catch (err) {
       console.error("[PaymentService] Signature verification exception:", err);
       return false;
@@ -138,17 +141,25 @@ export class PaymentService {
 
   /**
    * Validates Razorpay Webhook Signature from the raw webhook payload.
+   * Uses constant-time HMAC-SHA256 comparison when RAZORPAY_WEBHOOK_SECRET is configured.
    */
   static verifyWebhookSignature(rawBody: string, signature: string): boolean {
     const secret = this.getWebhookSecret();
-    if (!secret) return true; // dev mode permissive
+    if (!secret) {
+      // Only allow unsigned payloads in local/dev environments without webhook secret
+      return process.env.NODE_ENV !== "production";
+    }
+    if (!signature) return false;
 
     try {
       const expectedSignature = crypto
         .createHmac("sha256", secret)
         .update(rawBody)
         .digest("hex");
-      return expectedSignature === signature;
+      const a = Buffer.from(expectedSignature, "utf8");
+      const b = Buffer.from(signature, "utf8");
+      if (a.length !== b.length) return false;
+      return crypto.timingSafeEqual(a, b);
     } catch {
       return false;
     }

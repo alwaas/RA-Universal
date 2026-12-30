@@ -2,8 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { loginSchema } from "@/lib/validation/auth.schema";
 import { AuthService } from "@/lib/services/auth.service";
 import { getSessionCookieOptions } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/security/rateLimiter";
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, "auth_login", 15, 10 * 60 * 1000);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const validatedData = loginSchema.parse(body);

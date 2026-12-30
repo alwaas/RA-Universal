@@ -566,6 +566,7 @@ export class OrderService {
 
   /**
    * Updates an order's status, payment status, or courier tracking info.
+   * Restores inventory stock automatically once when transitioning to "cancelled".
    */
   static async updateOrderStatus(
     orderId: string,
@@ -574,6 +575,10 @@ export class OrderService {
     trackingCourier?: string,
     trackingNumber?: string
   ): Promise<boolean> {
+    const current = getStoredOrders();
+    const order = current.find((o) => o.id === orderId || o.orderNumber === orderId);
+    const previousStatus = order?.orderStatus;
+
     const alive = await isDatabaseAlive();
     if (alive && db) {
       try {
@@ -589,8 +594,6 @@ export class OrderService {
       }
     }
 
-    const current = getStoredOrders();
-    const order = current.find((o) => o.id === orderId || o.orderNumber === orderId);
     if (order) {
       if (status) order.orderStatus = status;
       if (paymentStatus) order.paymentStatus = paymentStatus;
@@ -598,9 +601,156 @@ export class OrderService {
       if (trackingNumber !== undefined) order.trackingNumber = trackingNumber;
       order.updatedAt = new Date().toISOString();
       saveStoredOrders(current);
+
+      // Restore inventory once when transitioning into "cancelled"
+      if (status === "cancelled" && previousStatus !== "cancelled" && Array.isArray(order.items)) {
+        await ProductService.restoreStock(
+          order.items.map((i) => ({ productId: i.productId, quantity: i.quantity }))
+        );
+      }
+
       return true;
     }
 
     return false;
+  }
+
+  /**
+   * Customer self-service cancellation with strict RBAC ownership verification
+   * and pre-dispatch guard (only pending or confirmed orders can be cancelled).
+   */
+  static async cancelCustomerOrder(
+    orderIdOrNumber: string,
+    customer: { userId?: string; phone?: string; email?: string },
+    reason?: string
+  ): Promise<{ ok: boolean; status: number; message: string; order?: Order }> {
+    const cleanTarget = orderIdOrNumber.trim().toUpperCase();
+    const ordersList = await this.getOrders();
+    const target = ordersList.find(
+      (o) =>
+        o.id.trim().toUpperCase() === cleanTarget ||
+        o.orderNumber.trim().toUpperCase() === cleanTarget
+    );
+
+    if (!target) {
+      return { ok: false, status: 404, message: "Order not found." };
+    }
+
+    const cleanCustomerPhone = customer.phone?.replace(/[^0-9]/g, "").slice(-10);
+    const cleanOrderPhone = target.customerPhone.replace(/[^0-9]/g, "").slice(-10);
+    const isOwner =
+      (customer.userId && target.userId === customer.userId) ||
+      (cleanCustomerPhone && cleanOrderPhone === cleanCustomerPhone) ||
+      (customer.email &&
+        target.customerEmail &&
+        target.customerEmail.toLowerCase() === customer.email.toLowerCase());
+
+    if (!isOwner) {
+      return { ok: false, status: 403, message: "You are not authorized to cancel this order." };
+    }
+
+    if (target.orderStatus === "cancelled") {
+      return { ok: false, status: 409, message: "This order is already cancelled." };
+    }
+
+    if (target.orderStatus !== "pending" && target.orderStatus !== "confirmed") {
+      return {
+        ok: false,
+        status: 409,
+        message: `Order #${target.orderNumber} is already ${target.orderStatus} and cannot be cancelled online. Please request a return after delivery.`,
+      };
+    }
+
+    if (reason && reason.trim()) {
+      const current = getStoredOrders();
+      const idx = current.findIndex((o) => o.id === target.id);
+      if (idx !== -1) {
+        const cancelNote = `[Customer Cancelled]: ${reason.trim().slice(0, 200)}`;
+        current[idx].notes = current[idx].notes
+          ? `${current[idx].notes}\n${cancelNote}`
+          : cancelNote;
+        saveStoredOrders(current);
+      }
+    }
+
+    const updated = await this.updateOrderStatus(target.id, "cancelled");
+    if (!updated) {
+      return { ok: false, status: 500, message: "Failed to cancel order." };
+    }
+
+    const refreshed = await this.getOrderByNumber(target.id);
+    return {
+      ok: true,
+      status: 200,
+      message: `Order #${target.orderNumber} cancelled and reserved inventory restored.`,
+      order: refreshed || target,
+    };
+  }
+
+  /**
+   * Idempotently reconciles verified Razorpay webhook events against stored orders.
+   */
+  static async reconcileWebhookEvent(params: {
+    eventType: string;
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    receipt?: string;
+  }): Promise<{
+    handled: boolean;
+    order?: Order;
+    action: string;
+  }> {
+    const ordersList = await this.getOrders();
+    const target = ordersList.find(
+      (o) =>
+        (params.razorpayOrderId && o.razorpayOrderId === params.razorpayOrderId) ||
+        (params.receipt && o.orderNumber === params.receipt)
+    );
+
+    if (!target) {
+      return { handled: false, action: "order_not_found" };
+    }
+
+    if (params.eventType === "payment.captured" || params.eventType === "order.paid") {
+      if (target.paymentStatus === "paid") {
+        return { handled: true, order: target, action: "already_paid_idempotent" };
+      }
+
+      const nextStatus: OrderStatus =
+        target.orderStatus === "pending" ? "confirmed" : target.orderStatus;
+
+      await this.updateOrderStatus(target.id, nextStatus, "paid");
+      if (params.razorpayPaymentId && !target.razorpayPaymentId) {
+        const stored = getStoredOrders();
+        const idx = stored.findIndex((o) => o.id === target.id);
+        if (idx !== -1) {
+          stored[idx].razorpayPaymentId = params.razorpayPaymentId;
+          saveStoredOrders(stored);
+        }
+      }
+
+      const refreshed = await this.getOrderByNumber(target.id);
+      return { handled: true, order: refreshed || target, action: "marked_paid" };
+    }
+
+    if (params.eventType === "payment.failed") {
+      if (target.paymentStatus === "paid" || target.paymentStatus === "refunded") {
+        return { handled: true, order: target, action: "ignored_terminal_payment" };
+      }
+      await this.updateOrderStatus(target.id, undefined, "failed");
+      const refreshed = await this.getOrderByNumber(target.id);
+      return { handled: true, order: refreshed || target, action: "marked_failed" };
+    }
+
+    if (params.eventType === "refund.processed") {
+      if (target.paymentStatus === "refunded") {
+        return { handled: true, order: target, action: "already_refunded_idempotent" };
+      }
+      await this.updateOrderStatus(target.id, undefined, "refunded");
+      const refreshed = await this.getOrderByNumber(target.id);
+      return { handled: true, order: refreshed || target, action: "marked_refunded" };
+    }
+
+    return { handled: false, order: target, action: `ignored_event_${params.eventType}` };
   }
 }

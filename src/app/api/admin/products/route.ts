@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminSession } from "@/lib/auth/rbac";
 import { productCreateSchema } from "@/lib/validation/product.schema";
 import { ProductService } from "@/lib/services/product.service";
+import { AuditService } from "@/lib/services/audit.service";
 
 export async function GET(request: NextRequest) {
   const authResult = await requireAdminSession(request);
@@ -42,6 +43,16 @@ export async function POST(request: NextRequest) {
     const validatedData = productCreateSchema.parse(body);
 
     const createdProduct = await ProductService.createProduct(validatedData);
+
+    await AuditService.record({
+      action: "PRODUCT_CREATED",
+      actorId: authResult.user.userId,
+      actorName: authResult.user.fullName,
+      actorRole: authResult.user.role,
+      targetType: "product",
+      targetId: createdProduct.id,
+      summary: `Created product "${createdProduct.title}" (${createdProduct.sku || createdProduct.slug})`,
+    });
 
     return NextResponse.json(
       {

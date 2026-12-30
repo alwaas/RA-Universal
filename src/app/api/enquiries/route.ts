@@ -1,8 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { enquiryCreateSchema } from "@/lib/validation/enquiry.schema";
 import { EnquiryService } from "@/lib/services/enquiry.service";
+import { enforceRateLimit } from "@/lib/security/rateLimiter";
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, "b2b_enquiry", 15, 10 * 60 * 1000);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const validatedData = enquiryCreateSchema.parse(body);

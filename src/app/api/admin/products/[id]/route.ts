@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminSession } from "@/lib/auth/rbac";
 import { productUpdateSchema } from "@/lib/validation/product.schema";
 import { ProductService } from "@/lib/services/product.service";
+import { AuditService } from "@/lib/services/audit.service";
 
 export async function PUT(
   request: NextRequest,
@@ -17,6 +18,16 @@ export async function PUT(
     const validatedData = productUpdateSchema.parse(body);
 
     await ProductService.updateProduct(params.id, validatedData);
+
+    await AuditService.record({
+      action: "PRODUCT_UPDATED",
+      actorId: authResult.user.userId,
+      actorName: authResult.user.fullName,
+      actorRole: authResult.user.role,
+      targetType: "product",
+      targetId: params.id,
+      summary: `Updated product fields: ${Object.keys(validatedData).join(", ")}`,
+    });
 
     return NextResponse.json({
       success: true,
@@ -61,6 +72,16 @@ export async function DELETE(
 
   try {
     await ProductService.deleteProduct(params.id);
+
+    await AuditService.record({
+      action: "PRODUCT_DELETED",
+      actorId: authResult.user.userId,
+      actorName: authResult.user.fullName,
+      actorRole: authResult.user.role,
+      targetType: "product",
+      targetId: params.id,
+      summary: `Deleted product ${params.id}`,
+    });
 
     return NextResponse.json({
       success: true,

@@ -23,15 +23,21 @@ import {
   Copy,
   ShoppingBag,
   RefreshCw,
+  Plus,
+  Trash2,
+  Key,
+  FileText,
+  RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { AmazonInvoice } from "@/components/admin/AmazonInvoice";
+import { useCartStore } from "@/lib/store/useCartStore";
 import { toast } from "@/lib/store/useToastStore";
 import { formatINR } from "@/lib/formatters";
 import type { UserProfileResponse } from "@/lib/services/auth.service";
-import type { Order, OrderStatus } from "@/types";
+import type { Order, OrderStatus, UserAddress, Quotation, Product } from "@/types";
 
 export default function CustomerProfilePage() {
   const router = useRouter();
@@ -60,6 +66,39 @@ export default function CustomerProfilePage() {
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<Order | null>(null);
   const prevStatusesRef = useRef<Record<string, OrderStatus>>({});
   const initialLoadDoneRef = useRef(false);
+
+  // Saved Addresses Book
+  const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
+  const [showAddAddress, setShowAddAddress] = useState(false);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
+  const [newAddressForm, setNewAddressForm] = useState({
+    name: "",
+    phone: "",
+    street: "",
+    landmark: "",
+    city: "",
+    state: "Uttar Pradesh",
+    pincode: "",
+    type: "home" as "home" | "work" | "other",
+    isDefault: true,
+  });
+
+  // B2B Quotations & Store Settings
+  const [myQuotations, setMyQuotations] = useState<Quotation[]>([]);
+  const [whatsappNumber, setWhatsappNumber] = useState(
+    process.env.NEXT_PUBLIC_WHATSAPP_PHONE || "919876543210"
+  );
+
+  // Account Password Security
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const addItem = useCartStore((state) => state.addItem);
 
   const fetchCustomerOrders = useCallback(async (isPolling = false) => {
     try {
@@ -139,7 +178,196 @@ export default function CustomerProfilePage() {
     }
 
     loadProfile();
+
+    // Load saved addresses, customer quotations, and store WhatsApp config
+    fetch("/api/account/addresses")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.data)) setSavedAddresses(json.data);
+      })
+      .catch(() => {});
+
+    fetch("/api/account/quotations")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.data)) setMyQuotations(json.data);
+      })
+      .catch(() => {});
+
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((json) => {
+        if (json.success && json.data?.whatsappNumber) {
+          setWhatsappNumber(String(json.data.whatsappNumber).replace(/[^0-9]/g, ""));
+        }
+      })
+      .catch(() => {});
   }, [router]);
+
+  const handleAddSavedAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setIsSavingAddress(true);
+      const res = await fetch("/api/account/addresses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newAddressForm),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        toast.success("Delivery address saved to Address Book!");
+        setShowAddAddress(false);
+        const refreshed = await fetch("/api/account/addresses").then((r) => r.json());
+        if (refreshed.success) setSavedAddresses(refreshed.data);
+        setNewAddressForm({
+          name: profile?.fullName || "",
+          phone: profile?.phone || "",
+          street: "",
+          landmark: "",
+          city: "",
+          state: "Uttar Pradesh",
+          pincode: "",
+          type: "home",
+          isDefault: false,
+        });
+      } else {
+        toast.error(json.error?.message || "Failed to save address");
+      }
+    } catch {
+      toast.error("Network error saving address");
+    } finally {
+      setIsSavingAddress(false);
+    }
+  };
+
+  const handleSetDefaultAddress = async (addressId: string) => {
+    try {
+      const res = await fetch(`/api/account/addresses/${addressId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isDefault: true }),
+      });
+      if (res.ok) {
+        setSavedAddresses((prev) =>
+          prev.map((a) => ({ ...a, isDefault: a.id === addressId }))
+        );
+        toast.success("Default delivery address updated!");
+      }
+    } catch {
+      toast.error("Failed to update default address");
+    }
+  };
+
+  const handleDeleteAddress = async (addressId: string) => {
+    try {
+      const res = await fetch(`/api/account/addresses/${addressId}`, { method: "DELETE" });
+      if (res.ok) {
+        setSavedAddresses((prev) => prev.filter((a) => a.id !== addressId));
+        toast.info("Address removed");
+      }
+    } catch {
+      toast.error("Failed to remove address");
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      toast.error("New password and confirmation do not match");
+      return;
+    }
+    try {
+      setIsChangingPassword(true);
+      const res = await fetch("/api/account/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success("Password updated successfully!");
+        setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      } else {
+        toast.error(json.error?.message || "Failed to update password");
+      }
+    } catch {
+      toast.error("Network error updating password");
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
+  const handleReorder = async (order: Order) => {
+    try {
+      setReorderingId(order.id);
+      const res = await fetch("/api/products?limit=200");
+      const json = await res.json();
+      const catalog: Product[] = json.success && Array.isArray(json.data) ? json.data : [];
+
+      let addedCount = 0;
+      for (const item of order.items) {
+        const matched =
+          catalog.find((p) => p.id === item.productId || (item.sku && p.sku === item.sku)) ||
+          ({
+            id: item.productId,
+            sku: item.sku,
+            title: item.title,
+            slug: item.productId,
+            description: item.title,
+            category: "handloom_products",
+            fabric: "Handloom Cotton",
+            mrp: item.mrp || item.sellingPrice,
+            sellingPrice: item.sellingPrice,
+            discountPercentage: 0,
+            status: "active",
+            stockCount: 50,
+            images: item.imageUrl
+              ? [{ id: "reord-img", imageUrl: item.imageUrl, isPrimary: true }]
+              : [],
+            colors: [],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          } as Product);
+        addItem(matched, item.colorName, item.quantity);
+        addedCount += item.quantity;
+      }
+      toast.success(`Added ${addedCount} pcs from #${order.orderNumber} to your Bag!`);
+    } catch {
+      toast.error("Unable to reorder items right now.");
+    } finally {
+      setReorderingId(null);
+    }
+  };
+
+  const handleCancelOrder = async (order: Order) => {
+    const confirmed = window.confirm(
+      `Cancel Order #${order.orderNumber}?\nReserved handloom stock will be released immediately.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setCancellingId(order.id);
+      const res = await fetch(`/api/account/orders/${encodeURIComponent(order.id)}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Cancelled by customer from profile" }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success(json.message || `Order #${order.orderNumber} cancelled.`);
+        await fetchCustomerOrders(false);
+      } else {
+        toast.error(json?.error?.message || "Unable to cancel this order.");
+      }
+    } catch {
+      toast.error("Network error while cancelling order.");
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -257,46 +485,101 @@ export default function CustomerProfilePage() {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Left Column: Account Details Snapshot */}
-        <div className="bg-white border border-neutral-200 rounded-[12px] p-6 shadow-sm space-y-6 h-fit">
-          <div className="flex items-center gap-3 pb-4 border-b border-neutral-100">
-            <div className="w-12 h-12 bg-brand-primary/10 text-brand-primary rounded-full flex items-center justify-center font-serif text-xl font-bold">
-              {profile?.fullName?.charAt(0).toUpperCase() || "U"}
+        {/* Left Column: Account Details Snapshot & Security */}
+        <div className="space-y-6 h-fit">
+          <div className="bg-white border border-neutral-200 rounded-[12px] p-6 shadow-sm space-y-6">
+            <div className="flex items-center gap-3 pb-4 border-b border-neutral-100">
+              <div className="w-12 h-12 bg-brand-primary/10 text-brand-primary rounded-full flex items-center justify-center font-serif text-xl font-bold">
+                {profile?.fullName?.charAt(0).toUpperCase() || "U"}
+              </div>
+              <div>
+                <h2 className="font-serif font-bold text-neutral-900 text-base">
+                  {profile?.fullName}
+                </h2>
+                <span className="text-xs text-neutral-500">
+                  Member ID: {profile?.userId.slice(0, 8)}...
+                </span>
+              </div>
             </div>
-            <div>
-              <h2 className="font-serif font-bold text-neutral-900 text-base">
-                {profile?.fullName}
-              </h2>
-              <span className="text-xs text-neutral-500">
-                Member ID: {profile?.userId.slice(0, 8)}...
-              </span>
+
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-2.5 text-neutral-700">
+                <Phone className="w-4 h-4 text-neutral-400 flex-shrink-0" />
+                <span>+91 {profile?.phone}</span>
+              </div>
+
+              <div className="flex items-center gap-2.5 text-neutral-700">
+                <Mail className="w-4 h-4 text-neutral-400 flex-shrink-0" />
+                <span>{profile?.email || "No email linked"}</span>
+              </div>
+
+              <div className="flex items-center gap-2.5 text-neutral-700">
+                <Clock className="w-4 h-4 text-neutral-400 flex-shrink-0" />
+                <span>Joined: {new Date(profile?.createdAt || Date.now()).toLocaleDateString("en-IN")}</span>
+              </div>
+            </div>
+
+            <div className="pt-2">
+              <Link href="/shop" className="block">
+                <Button variant="secondary" size="sm" className="w-full flex items-center justify-center gap-1.5">
+                  <span>Browse Collection</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </Button>
+              </Link>
             </div>
           </div>
 
-          <div className="space-y-3 text-xs">
-            <div className="flex items-center gap-2.5 text-neutral-700">
-              <Phone className="w-4 h-4 text-neutral-400 flex-shrink-0" />
-              <span>+91 {profile?.phone}</span>
+          {/* Account Password Security Card */}
+          <div className="bg-white border border-neutral-200 rounded-[12px] p-5 shadow-sm space-y-4">
+            <div className="flex items-center gap-2 pb-2 border-b border-neutral-100">
+              <Key className="w-4 h-4 text-brand-primary" />
+              <h3 className="font-serif text-sm font-bold text-neutral-900">
+                Account Security
+              </h3>
             </div>
-
-            <div className="flex items-center gap-2.5 text-neutral-700">
-              <Mail className="w-4 h-4 text-neutral-400 flex-shrink-0" />
-              <span>{profile?.email || "No email linked"}</span>
-            </div>
-
-            <div className="flex items-center gap-2.5 text-neutral-700">
-              <Clock className="w-4 h-4 text-neutral-400 flex-shrink-0" />
-              <span>Joined: {new Date(profile?.createdAt || Date.now()).toLocaleDateString("en-IN")}</span>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <Link href="/shop" className="block">
-              <Button variant="secondary" size="sm" className="w-full flex items-center justify-center gap-1.5">
-                <span>Browse Collection</span>
-                <ExternalLink className="w-3.5 h-3.5" />
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <Input
+                label="Current Password"
+                type="password"
+                required
+                placeholder="••••••••"
+                value={passwordForm.currentPassword}
+                onChange={(e) =>
+                  setPasswordForm({ ...passwordForm, currentPassword: e.target.value })
+                }
+              />
+              <Input
+                label="New Password (min 6 chars)"
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={passwordForm.newPassword}
+                onChange={(e) =>
+                  setPasswordForm({ ...passwordForm, newPassword: e.target.value })
+                }
+              />
+              <Input
+                label="Confirm New Password"
+                type="password"
+                required
+                minLength={6}
+                placeholder="••••••••"
+                value={passwordForm.confirmPassword}
+                onChange={(e) =>
+                  setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })
+                }
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                isLoading={isChangingPassword}
+                className="w-full font-semibold"
+              >
+                Update Password
               </Button>
-            </Link>
+            </form>
           </div>
         </div>
 
@@ -361,10 +644,216 @@ export default function CustomerProfilePage() {
 
               <div className="pt-2 flex justify-end">
                 <Button type="submit" variant="primary" size="md" isLoading={isUpdating}>
-                  Save Address & Profile
+                  Save Address &amp; Profile
                 </Button>
               </div>
             </form>
+          </div>
+
+          {/* Saved Multi-Address Book Manager */}
+          <div className="bg-white border border-neutral-200 rounded-[12px] p-6 shadow-sm space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-5 h-5 text-accent-gold" />
+                <h2 className="font-serif text-lg font-bold text-neutral-900">
+                  Saved Address Book ({savedAddresses.length})
+                </h2>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setNewAddressForm((prev) => ({
+                    ...prev,
+                    name: prev.name || profile?.fullName || "",
+                    phone: prev.phone || profile?.phone || "",
+                  }));
+                  setShowAddAddress(!showAddAddress);
+                }}
+                className="flex items-center gap-1 text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showAddAddress ? "Cancel" : "Add New Address"}</span>
+              </Button>
+            </div>
+
+            {showAddAddress && (
+              <form
+                onSubmit={handleAddSavedAddress}
+                className="bg-neutral-50 border border-neutral-200 rounded-[8px] p-4 space-y-3 text-xs"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label="Recipient / Store Name *"
+                    required
+                    value={newAddressForm.name}
+                    onChange={(e) => setNewAddressForm({ ...newAddressForm, name: e.target.value })}
+                  />
+                  <Input
+                    label="10-Digit Phone *"
+                    required
+                    maxLength={10}
+                    value={newAddressForm.phone}
+                    onChange={(e) => setNewAddressForm({ ...newAddressForm, phone: e.target.value })}
+                  />
+                </div>
+                <Input
+                  label="Street / Building / Warehouse *"
+                  required
+                  value={newAddressForm.street}
+                  onChange={(e) => setNewAddressForm({ ...newAddressForm, street: e.target.value })}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Input
+                    label="City *"
+                    required
+                    value={newAddressForm.city}
+                    onChange={(e) => setNewAddressForm({ ...newAddressForm, city: e.target.value })}
+                  />
+                  <Input
+                    label="State *"
+                    required
+                    value={newAddressForm.state}
+                    onChange={(e) => setNewAddressForm({ ...newAddressForm, state: e.target.value })}
+                  />
+                  <Input
+                    label="6-Digit Pincode *"
+                    required
+                    maxLength={6}
+                    value={newAddressForm.pincode}
+                    onChange={(e) => setNewAddressForm({ ...newAddressForm, pincode: e.target.value })}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <div className="flex items-center gap-2">
+                    {(["home", "work", "other"] as const).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setNewAddressForm({ ...newAddressForm, type: t })}
+                        className={`px-2.5 py-1 rounded border text-[11px] font-semibold capitalize ${
+                          newAddressForm.type === t
+                            ? "bg-brand-primary text-white border-brand-primary"
+                            : "bg-white text-neutral-700 border-neutral-300"
+                        }`}
+                      >
+                        {t === "work" ? "Work / Boutique" : t}
+                      </button>
+                    ))}
+                  </div>
+                  <Button type="submit" variant="primary" size="sm" isLoading={isSavingAddress}>
+                    Save Address
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {savedAddresses.length === 0 ? (
+              <p className="text-xs text-neutral-500">
+                No additional addresses saved yet. Add home, boutique, or warehouse addresses for faster checkout.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                {savedAddresses.map((addr) => (
+                  <div
+                    key={addr.id}
+                    className={`p-3.5 rounded-[8px] border space-y-1.5 ${
+                      addr.isDefault ? "border-brand-primary bg-brand-cream/30" : "border-neutral-200 bg-white"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-neutral-900">{addr.name}</span>
+                      <div className="flex items-center gap-1">
+                        <span className="px-1.5 py-0.5 bg-neutral-100 text-neutral-600 rounded text-[10px] uppercase font-semibold">
+                          {addr.type}
+                        </span>
+                        {addr.isDefault && (
+                          <span className="px-1.5 py-0.5 bg-brand-primary text-white rounded text-[10px] font-bold">
+                            Default
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-neutral-600 text-[11px]">
+                      {addr.street}, {addr.city}, {addr.state} - {addr.pincode}
+                    </p>
+                    <p className="text-neutral-500 text-[11px]">📞 +91 {addr.phone}</p>
+                    <div className="flex items-center justify-end gap-2 pt-1.5 border-t border-neutral-100">
+                      {!addr.isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultAddress(addr.id)}
+                          className="text-[11px] font-semibold text-brand-primary hover:underline"
+                        >
+                          Set Default
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAddress(addr.id)}
+                        className="text-[11px] text-red-600 hover:underline inline-flex items-center gap-0.5"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* My B2B Wholesale Quotations Panel */}
+          <div className="bg-white border border-neutral-200 rounded-[12px] p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-brand-primary" />
+                <h2 className="font-serif text-lg font-bold text-neutral-900">
+                  My B2B Wholesale Quotations ({myQuotations.length})
+                </h2>
+              </div>
+              <Link href="/b2b" className="text-xs font-semibold text-brand-primary hover:underline">
+                + Request New Quote
+              </Link>
+            </div>
+
+            {myQuotations.length === 0 ? (
+              <p className="text-xs text-neutral-500">
+                No formal B2B proforma quotations linked to +91 {profile?.phone} yet. Need bulk pricing?{" "}
+                <Link href="/b2b" className="text-brand-primary font-semibold hover:underline">
+                  Visit Wholesale Portal &rarr;
+                </Link>
+              </p>
+            ) : (
+              <div className="space-y-3 text-xs">
+                {myQuotations.map((q) => (
+                  <div
+                    key={q.id}
+                    className="p-3.5 rounded-[8px] border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-neutral-300"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-neutral-900">#{q.quoteNumber}</span>
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                          {q.status.replace("_", " ")}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-neutral-600">
+                        {q.items.reduce((s, i) => s + i.quantity, 0)} pieces &bull; Proforma Value:{" "}
+                        <strong className="font-mono text-neutral-900">{formatINR(q.totalAmount)}</strong>
+                      </p>
+                    </div>
+                    <Link href={`/b2b/quote/${q.quoteNumber}`}>
+                      <Button type="button" variant="outline" size="sm" className="flex items-center gap-1.5">
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open Proforma</span>
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Order History & Live Parcel Tracking */}
@@ -425,21 +914,24 @@ export default function CustomerProfilePage() {
                     minute: "2-digit",
                   });
 
-                  // Step calculation
+                  // 5-Step calculation (Placed -> Confirmed -> Packed -> Shipped -> Delivered)
                   const isCancelled = order.orderStatus === "cancelled";
                   const stepIndex =
                     order.orderStatus === "delivered"
-                      ? 4
+                      ? 5
                       : order.orderStatus === "shipped"
+                      ? 4
+                      : order.orderStatus === "packed"
                       ? 3
                       : order.orderStatus === "confirmed"
                       ? 2
                       : 1;
 
                   const statusBadges: Record<string, { label: string; bg: string; text: string }> = {
-                    pending: { label: "Order Placed & Awaiting Weaver Confirmation", bg: "bg-amber-100", text: "text-amber-900 border-amber-300" },
+                    pending: { label: "Order Placed & Awaiting Confirmation", bg: "bg-amber-100", text: "text-amber-900 border-amber-300" },
                     confirmed: { label: "Confirmed by Handloom Weavers", bg: "bg-blue-100", text: "text-blue-900 border-blue-300" },
-                    shipped: { label: "Handloom Parcel Dispatched & In Transit", bg: "bg-purple-100", text: "text-purple-900 border-purple-300" },
+                    packed: { label: "Quality Checked & Packed", bg: "bg-indigo-100", text: "text-indigo-900 border-indigo-300" },
+                    shipped: { label: "Dispatched & In Transit", bg: "bg-purple-100", text: "text-purple-900 border-purple-300" },
                     delivered: { label: "Delivered Successfully", bg: "bg-emerald-100", text: "text-emerald-900 border-emerald-300" },
                     cancelled: { label: "Order Cancelled", bg: "bg-red-100", text: "text-red-900 border-red-300" },
                   };
@@ -482,7 +974,7 @@ export default function CustomerProfilePage() {
                         </div>
                       </div>
 
-                      {/* 4-Step Visual Progress Tracker */}
+                      {/* 5-Step Visual Progress Tracker */}
                       {!isCancelled ? (
                         <div className="py-2">
                           <div className="relative flex items-center justify-between max-w-xl mx-auto">
@@ -491,14 +983,15 @@ export default function CustomerProfilePage() {
                             {/* Track Active Line */}
                             <div
                               className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-brand-primary transition-all duration-500 z-0"
-                              style={{ width: `${((stepIndex - 1) / 3) * 100}%` }}
+                              style={{ width: `${((stepIndex - 1) / 4) * 100}%` }}
                             />
 
                             {/* Steps */}
                             {[
-                              { label: "Placed", desc: "Order Logged" },
-                              { label: "Confirmed", desc: "Loom Allocated" },
-                              { label: "Dispatched", desc: "In Transit" },
+                              { label: "Placed", desc: "Logged" },
+                              { label: "Confirmed", desc: "Loom Set" },
+                              { label: "Packed", desc: "QC Passed" },
+                              { label: "Shipped", desc: "In Transit" },
                               { label: "Delivered", desc: "Received" },
                             ].map((s, idx) => {
                               const stepNum = idx + 1;
@@ -594,13 +1087,43 @@ export default function CustomerProfilePage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <div className="text-right sm:mr-3">
                             <span className="text-neutral-500 text-[10px] block uppercase font-bold">Total Paid / Value:</span>
                             <span className="font-mono font-bold text-sm text-neutral-900">
                               {formatINR(order.totalAmount)}
                             </span>
                           </div>
+
+                          {/* Self-service Cancel CTA for pre-packed orders */}
+                          {(order.orderStatus === "pending" || order.orderStatus === "confirmed") && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              isLoading={cancellingId === order.id}
+                              onClick={() => handleCancelOrder(order)}
+                              className="flex items-center gap-1.5 text-xs text-red-700 bg-red-50/70 hover:bg-red-100 border-red-300"
+                              title="Cancel order before packing and release stock"
+                            >
+                              <AlertCircle className="w-3.5 h-3.5" />
+                              <span>Cancel Order</span>
+                            </Button>
+                          )}
+
+                          {/* 1-Click Reorder CTA */}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            isLoading={reorderingId === order.id}
+                            onClick={() => handleReorder(order)}
+                            className="flex items-center gap-1.5 text-xs text-brand-primary bg-amber-50/50 hover:bg-amber-50 border-amber-300"
+                            title="Add items from this order back to cart"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Reorder</span>
+                          </Button>
 
                           {/* Amazon Bill CTA */}
                           <Button
@@ -617,7 +1140,7 @@ export default function CustomerProfilePage() {
 
                           {/* WhatsApp Support CTA */}
                           <a
-                            href={`https://wa.me/917388553867?text=${encodeURIComponent(
+                            href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
                               `Namaste RA Heritage, I need assistance regarding my order #${order.orderNumber} placed by ${order.customerName}.`
                             )}`}
                             target="_blank"

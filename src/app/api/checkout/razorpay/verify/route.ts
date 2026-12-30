@@ -123,10 +123,7 @@ export async function POST(request: NextRequest) {
       notes: data.notes,
     });
 
-    for (const item of verifiedItems) {
-      await ProductService.decrementStock(item.productId, item.quantity);
-    }
-
+    // Stock decrement is handled internally inside OrderService.createOrder
     if (appliedCode) {
       await CouponService.incrementUsage(appliedCode);
     }

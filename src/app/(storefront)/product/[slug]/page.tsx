@@ -34,6 +34,7 @@ import { toast } from "@/lib/store/useToastStore";
 import { ProductReviews } from "@/components/product/ProductReviews";
 import { RelatedProducts } from "@/components/product/RelatedProducts";
 import { BuyNowInterceptModal } from "@/components/cart/BuyNowInterceptModal";
+import { PincodeChecker } from "@/components/shipping/PincodeChecker";
 import { getCategoryDefinition } from "@/lib/constants/categories";
 import { formatINR } from "@/lib/formatters";
 import { getWholesaleUnitPrice } from "@/lib/pricing/wholesale";
@@ -294,36 +295,68 @@ export default function ProductDetailPage({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-      {/* Schema.org JSON-LD Structured Data (Phase 4) */}
+      {/* Schema.org JSON-LD Structured Data (Product + BreadcrumbList) */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Product",
-            name: product.title,
-            image: galleryImages.map((img) => img.imageUrl),
-            description: product.description,
-            sku: product.sku,
-            brand: {
-              "@type": "Brand",
-              name: "RA Universal Handlooms",
+          __html: JSON.stringify([
+            {
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: product.title,
+              image: galleryImages.map((img) => img.imageUrl),
+              description: product.description,
+              sku: product.sku,
+              brand: {
+                "@type": "Brand",
+                name: "RA Universal Handlooms",
+              },
+              offers: {
+                "@type": "Offer",
+                price: product.sellingPrice,
+                priceCurrency: "INR",
+                availability: isOutOfStock
+                  ? "https://schema.org/OutOfStock"
+                  : "https://schema.org/InStock",
+                url: `https://rauniversal.in/product/${product.slug}`,
+              },
+              aggregateRating: {
+                "@type": "AggregateRating",
+                ratingValue: "4.9",
+                reviewCount: "28",
+              },
             },
-            offers: {
-              "@type": "Offer",
-              price: product.sellingPrice,
-              priceCurrency: "INR",
-              availability: isOutOfStock
-                ? "https://schema.org/OutOfStock"
-                : "https://schema.org/InStock",
-              url: `https://rauniversal.in/product/${product.slug}`,
+            {
+              "@context": "https://schema.org",
+              "@type": "BreadcrumbList",
+              itemListElement: [
+                {
+                  "@type": "ListItem",
+                  position: 1,
+                  name: "Home",
+                  item: "https://rauniversal.in",
+                },
+                {
+                  "@type": "ListItem",
+                  position: 2,
+                  name: "Shop",
+                  item: "https://rauniversal.in/shop",
+                },
+                {
+                  "@type": "ListItem",
+                  position: 3,
+                  name: getCategoryDefinition(product.category)?.name || "Handlooms",
+                  item: `https://rauniversal.in/shop?category=${product.category}`,
+                },
+                {
+                  "@type": "ListItem",
+                  position: 4,
+                  name: product.title,
+                  item: `https://rauniversal.in/product/${product.slug}`,
+                },
+              ],
             },
-            aggregateRating: {
-              "@type": "AggregateRating",
-              ratingValue: "4.9",
-              reviewCount: "28",
-            },
-          }),
+          ]),
         }}
       />
 
@@ -732,6 +765,9 @@ export default function ProductDetailPage({
                 <span>WhatsApp Assistance</span>
               </div>
             </div>
+
+            {/* Pincode Delivery & COD Serviceability Checker */}
+            <PincodeChecker itemPrice={product.sellingPrice} />
           </div>
 
           {/* Action Buttons */}

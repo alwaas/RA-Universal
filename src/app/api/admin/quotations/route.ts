@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/rbac";
 import { QuotationService } from "@/lib/services/quotation.service";
+import { AuditService } from "@/lib/services/audit.service";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,16 @@ export async function POST(request: NextRequest) {
       validDays: validated.validDays,
       terms: validated.terms,
       adminNotes: validated.adminNotes,
+    });
+
+    await AuditService.record({
+      action: "QUOTATION_CREATED",
+      actorId: authResult.user.userId,
+      actorName: authResult.user.fullName,
+      actorRole: authResult.user.role,
+      targetType: "quotation",
+      targetId: quote.id,
+      summary: `Issued #${quote.quoteNumber} for ${quote.businessName || quote.customerName} (₹${quote.totalAmount})`,
     });
 
     return NextResponse.json({ success: true, data: quote }, { status: 201 });

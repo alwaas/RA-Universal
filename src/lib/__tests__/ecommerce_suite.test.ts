@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { CouponService } from "../services/coupon.service";
 import { PaymentService } from "../services/payment.service";
 import { AddressService } from "../services/address.service";
@@ -8,6 +9,13 @@ import { SettingsService } from "../services/settings.service";
 import { ReportsService } from "../services/reports.service";
 import { QuotationService } from "../services/quotation.service";
 import { OrderService } from "../services/order.service";
+import { ShippingService } from "../services/shipping.service";
+import { AuthService } from "../services/auth.service";
+import { AuditService } from "../services/audit.service";
+import { ProductService } from "../services/product.service";
+import { NewsletterService } from "../services/newsletter.service";
+import { BackupService } from "../services/backup.service";
+import { checkRateLimit, resetRateLimit } from "../security/rateLimiter";
 import { getWholesaleUnitPrice, calculateGstBreakdown, getProductHSN } from "../pricing/wholesale";
 import { enquiryCreateSchema } from "../validation/enquiry.schema";
 
@@ -363,6 +371,462 @@ it("Order Verification", "Enforce wholesale slab pricing server-side on bulk car
   // Classic Bengal Cotton Gamcha sellingPrice is 199 -> wholesale 50+ tier is 119
   expect(result.verifiedItems[0].sellingPrice).toBeGreaterThan(100);
   expect(result.verifiedItems[0].sellingPrice).toBeLessThan(199);
+});
+
+it("Shipping Serviceability", "Validate Indian PIN zones (Origin, Metro, Remote) and free delivery thresholds", async () => {
+  const origin = await ShippingService.checkServiceability("221001", 600);
+  expect(origin.serviceable).toBe(true);
+  expect(origin.regionType).toBe("origin_cluster");
+  expect(origin.isFreeShipping).toBe(true);
+  expect(origin.shippingFee).toBe(0);
+
+  const metro = await ShippingService.checkServiceability("400001", 300);
+  expect(metro.regionType).toBe("metro");
+  expect(metro.isFreeShipping).toBe(false);
+  expect(metro.shippingFee).toBeGreaterThan(0);
+
+  const remote = await ShippingService.checkServiceability("795001", 1000);
+  expect(remote.regionType).toBe("remote");
+  expect(remote.codMaxLimit).toBe(5000);
+
+  let rejected = false;
+  try {
+    await ShippingService.checkServiceability("012345", 500);
+  } catch {
+    rejected = true;
+  }
+  expect(rejected).toBe(true);
+});
+
+it("Account Security & Recovery", "Verify phone ownership, reset password with signed token, and rotate password", async () => {
+  const randSuffix = String(Date.now()).slice(-6);
+  const testPhone = `98${randSuffix}99`.slice(0, 10);
+  const reg = await AuthService.registerCustomer({
+    fullName: "Unit Test Account",
+    phone: testPhone,
+    email: `sec_${randSuffix}@example.com`,
+    password: "InitialPass@123",
+  });
+
+  // Wrong registered phone must fail recovery
+  let mismatchRejected = false;
+  try {
+    await AuthService.initiatePasswordReset(testPhone, "9111111111");
+  } catch {
+    mismatchRejected = true;
+  }
+  expect(mismatchRejected).toBe(true);
+
+  // Matching phone issues reset token & updates password
+  const init = await AuthService.initiatePasswordReset(`sec_${randSuffix}@example.com`, testPhone);
+  expect(init.resetToken).toBeDefined();
+
+  const completed = await AuthService.completePasswordReset(init.resetToken, "Recovered@456");
+  expect(completed).toBe(true);
+
+  const loginAfterReset = await AuthService.login(testPhone, "Recovered@456");
+  expect(loginAfterReset.user.userId).toBe(reg.user.userId);
+
+  // Rotate password securely
+  const rotated = await AuthService.rotatePassword(reg.user.userId, "Recovered@456", "FinalRotated@789");
+  expect(rotated).toBe(true);
+
+  const loginAfterRotate = await AuthService.login(testPhone, "FinalRotated@789");
+  expect(loginAfterRotate.user.userId).toBe(reg.user.userId);
+});
+
+it("Security Rate Limiter", "Enforce sliding-window throttling and clean reset", () => {
+  const key = `unit_test_rl_${Date.now()}`;
+  resetRateLimit(key);
+
+  const r1 = checkRateLimit(key, 3, 60000);
+  const r2 = checkRateLimit(key, 3, 60000);
+  const r3 = checkRateLimit(key, 3, 60000);
+  const r4 = checkRateLimit(key, 3, 60000);
+
+  expect(r1.allowed).toBe(true);
+  expect(r2.remaining).toBe(1);
+  expect(r3.allowed).toBe(true);
+  expect(r4.allowed).toBe(false);
+  expect(r4.retryAfterSeconds).toBeGreaterThan(0);
+
+  resetRateLimit(key);
+  const rAfterReset = checkRateLimit(key, 3, 60000);
+  expect(rAfterReset.allowed).toBe(true);
+});
+
+it("Admin Audit Trail", "Record and query immutable administrative mutation logs", async () => {
+  const entry = await AuditService.record({
+    action: "SETTINGS_UPDATED",
+    actorId: "admin-unit-1",
+    actorName: "Unit Admin",
+    actorRole: "admin",
+    targetType: "settings",
+    targetId: "store-settings",
+    summary: "Unit test audit verification",
+  });
+
+  expect(entry.id).toBeDefined();
+  const logs = await AuditService.getLogs(10, "SETTINGS_UPDATED");
+  expect(logs.length).toBeGreaterThan(0);
+  expect(logs[0].summary).toContain("Unit test audit verification");
+});
+
+it("Inventory Cancellation Restoration", "Restore stock once when cancelling an order without double-crediting", async () => {
+  const initialProd = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(initialProd).toBeDefined();
+  const beforeStock = initialProd!.stockCount;
+
+  const order = await OrderService.createOrder({
+    customerName: "Cancel Stock Test",
+    customerPhone: "9876543210",
+    shippingAddress: "12 Loom Road",
+    shippingCity: "Varanasi",
+    shippingState: "Uttar Pradesh",
+    shippingPincode: "221001",
+    totalAmount: 398,
+    items: [
+      {
+        productId: initialProd!.id,
+        sku: initialProd!.sku,
+        title: initialProd!.title,
+        quantity: 2,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+
+  // Give async decrement a short tick if needed and check stock went down by 2
+  await new Promise((r) => setTimeout(r, 40));
+  const afterOrderProd = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(afterOrderProd!.stockCount).toBe(Math.max(0, beforeStock - 2));
+
+  // First cancellation restores +2
+  const ok1 = await OrderService.updateOrderStatus(order.id, "cancelled");
+  expect(ok1).toBe(true);
+  const afterCancelProd = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(afterCancelProd!.stockCount).toBe(beforeStock);
+
+  // Second cancel call must NOT double-restore stock
+  await OrderService.updateOrderStatus(order.id, "cancelled");
+  const afterSecondCancel = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(afterSecondCancel!.stockCount).toBe(beforeStock);
+});
+
+it("Customer Order Cancellation", "Enforce RBAC ownership, pre-dispatch guard, and stock restoration", async () => {
+  const prod = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(prod).toBeDefined();
+  const stockStart = prod!.stockCount;
+
+  const ownerOrder = await OrderService.createOrder({
+    userId: "cust-cancel-owner",
+    customerName: "Self Cancel Buyer",
+    customerPhone: "9811122233",
+    customerEmail: "selfcancel@example.com",
+    shippingAddress: "45 Weaver Street",
+    shippingCity: "Lucknow",
+    shippingState: "Uttar Pradesh",
+    shippingPincode: "226001",
+    totalAmount: 199,
+    orderStatus: "confirmed",
+    items: [
+      {
+        productId: prod!.id,
+        sku: prod!.sku,
+        title: prod!.title,
+        quantity: 1,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Unrelated customer is forbidden (403)
+  const forbidden = await OrderService.cancelCustomerOrder(ownerOrder.id, {
+    userId: "other-cust-999",
+    phone: "9999900000",
+    email: "stranger@example.com",
+  });
+  expect(forbidden.ok).toBe(false);
+  expect(forbidden.status).toBe(403);
+
+  // Owner cancels confirmed order (200) -> stock restored to stockStart
+  const cancelled = await OrderService.cancelCustomerOrder(
+    ownerOrder.id,
+    { userId: "cust-cancel-owner", phone: "9811122233" },
+    "Changed mind before dispatch"
+  );
+  expect(cancelled.ok).toBe(true);
+  expect(cancelled.status).toBe(200);
+  expect(cancelled.order?.orderStatus).toBe("cancelled");
+
+  const afterOwnerCancel = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(afterOwnerCancel!.stockCount).toBe(stockStart);
+
+  // Packed order cannot be cancelled by customer (409)
+  const packedOrder = await OrderService.createOrder({
+    userId: "cust-cancel-owner",
+    customerName: "Packed Order Buyer",
+    customerPhone: "9811122233",
+    shippingAddress: "45 Weaver Street",
+    shippingCity: "Lucknow",
+    shippingState: "Uttar Pradesh",
+    shippingPincode: "226001",
+    totalAmount: 199,
+    orderStatus: "packed",
+    items: [
+      {
+        productId: prod!.id,
+        sku: prod!.sku,
+        title: prod!.title,
+        quantity: 1,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  const packedAttempt = await OrderService.cancelCustomerOrder(packedOrder.id, {
+    userId: "cust-cancel-owner",
+    phone: "9811122233",
+  });
+  expect(packedAttempt.ok).toBe(false);
+  expect(packedAttempt.status).toBe(409);
+
+  // Clean up stock deducted for packedOrder test fixture
+  await OrderService.updateOrderStatus(packedOrder.id, "cancelled");
+});
+
+it("Newsletter Opt-In & Opt-Out", "Subscribe B2C/B2B alerts idempotently and honor unsubscribe", async () => {
+  const uniqueEmail = `weaver.news.${Date.now()}@example.com`;
+
+  const first = NewsletterService.subscribe({
+    email: uniqueEmail,
+    segment: "wholesale",
+    source: "unit-test",
+  });
+  expect(first.alreadySubscribed).toBe(false);
+  expect(first.subscriber.status).toBe("active");
+  expect(first.subscriber.segment).toBe("wholesale");
+
+  const duplicate = NewsletterService.subscribe({
+    email: uniqueEmail,
+    segment: "wholesale",
+  });
+  expect(duplicate.alreadySubscribed).toBe(true);
+
+  const unsub = NewsletterService.unsubscribe(first.subscriber.unsubscribeToken);
+  expect(unsub.success).toBe(true);
+  expect(unsub.subscriber?.status).toBe("unsubscribed");
+
+  const resub = NewsletterService.subscribe({
+    email: uniqueEmail,
+    segment: "retail",
+  });
+  expect(resub.alreadySubscribed).toBe(false);
+  expect(resub.subscriber.status).toBe("active");
+  expect(resub.subscriber.segment).toBe("retail");
+
+  const stats = NewsletterService.getStats();
+  expect(stats.active).toBeGreaterThan(0);
+
+  // Leave unsubscribed after test
+  NewsletterService.unsubscribe(uniqueEmail);
+});
+
+it("Razorpay Webhook & Timing-Safe HMAC", "Verify HMAC webhook signatures and reconcile payment/refund events idempotently", async () => {
+  const prevSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  const testSecret = "whsec_test_ra_universal_12345";
+  process.env.RAZORPAY_WEBHOOK_SECRET = testSecret;
+
+  try {
+    const sampleBody = JSON.stringify({ event: "payment.captured", payload: {} });
+    const validSig = crypto
+      .createHmac("sha256", testSecret)
+      .update(sampleBody)
+      .digest("hex");
+
+    expect(PaymentService.verifyWebhookSignature(sampleBody, validSig)).toBe(true);
+    expect(PaymentService.verifyWebhookSignature(sampleBody, "forged_sig")).toBe(false);
+    expect(PaymentService.verifyWebhookSignature(sampleBody, "")).toBe(false);
+  } finally {
+    if (prevSecret === undefined) {
+      delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    } else {
+      process.env.RAZORPAY_WEBHOOK_SECRET = prevSecret;
+    }
+  }
+
+  const prod = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(prod).toBeDefined();
+  const rzpOrderId = `order_wh_${Date.now()}`;
+  const order = await OrderService.createOrder({
+    customerName: "Webhook Test Buyer",
+    customerPhone: "9822233344",
+    shippingAddress: "77 Ghats Lane",
+    shippingCity: "Varanasi",
+    shippingState: "Uttar Pradesh",
+    shippingPincode: "221001",
+    totalAmount: 199,
+    paymentGateway: "razorpay",
+    paymentStatus: "pending",
+    orderStatus: "pending",
+    razorpayOrderId: rzpOrderId,
+    items: [
+      {
+        productId: prod!.id,
+        sku: prod!.sku,
+        title: prod!.title,
+        quantity: 1,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  const cap = await OrderService.reconcileWebhookEvent({
+    eventType: "payment.captured",
+    razorpayOrderId: rzpOrderId,
+    razorpayPaymentId: "pay_test_wh_001",
+  });
+  expect(cap.handled).toBe(true);
+  expect(cap.action).toBe("marked_paid");
+  expect(cap.order?.paymentStatus).toBe("paid");
+  expect(cap.order?.orderStatus).toBe("confirmed");
+
+  const dupCap = await OrderService.reconcileWebhookEvent({
+    eventType: "payment.captured",
+    razorpayOrderId: rzpOrderId,
+    razorpayPaymentId: "pay_test_wh_001",
+  });
+  expect(dupCap.action).toBe("already_paid_idempotent");
+
+  const refund = await OrderService.reconcileWebhookEvent({
+    eventType: "refund.processed",
+    razorpayOrderId: rzpOrderId,
+    razorpayPaymentId: "pay_test_wh_001",
+  });
+  expect(refund.action).toBe("marked_refunded");
+  expect(refund.order?.paymentStatus).toBe("refunded");
+
+  // Clean up test stock deduction
+  await OrderService.updateOrderStatus(order.id, "cancelled");
+});
+
+it("Verified Purchase Reviews", "Default guest reviews to unverified and confirm real buyer orders dynamically", async () => {
+  const prod = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(prod).toBeDefined();
+
+  const guestReview = await ReviewService.create({
+    productId: `prod-rev-check-${Date.now()}`,
+    customerName: "Guest Reviewer",
+    rating: 4,
+    comment: "Nice weave color and breathable texture.",
+  });
+  expect(guestReview.isVerifiedPurchase).toBe(false);
+
+  const buyerUserId = `usr-buyer-${Date.now()}`;
+  const nonBuyerPurchased = await ReviewService.hasCustomerPurchasedProduct(prod!.id, {
+    userId: "non-buyer-xyz",
+    phone: "9000011111",
+  });
+  expect(nonBuyerPurchased).toBe(false);
+
+  const order = await OrderService.createOrder({
+    userId: buyerUserId,
+    customerName: "Verified Reviewer",
+    customerPhone: "9833344455",
+    shippingAddress: "14 Loom Alley",
+    shippingCity: "Varanasi",
+    shippingState: "Uttar Pradesh",
+    shippingPincode: "221001",
+    totalAmount: 199,
+    items: [
+      {
+        productId: prod!.id,
+        sku: prod!.sku,
+        title: prod!.title,
+        quantity: 1,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  const buyerPurchased = await ReviewService.hasCustomerPurchasedProduct(prod!.id, {
+    userId: buyerUserId,
+  });
+  expect(buyerPurchased).toBe(true);
+
+  await OrderService.updateOrderStatus(order.id, "cancelled");
+});
+
+it("Return Refund Sync", "Synchronize linked order paymentStatus when refund return is completed", async () => {
+  const prod = await ProductService.getProductBySlug("classic-bengal-cotton-gamcha-red");
+  expect(prod).toBeDefined();
+
+  const order = await OrderService.createOrder({
+    customerName: "Refund Sync Buyer",
+    customerPhone: "9844455566",
+    shippingAddress: "90 Weave Street",
+    shippingCity: "Kolkata",
+    shippingState: "West Bengal",
+    shippingPincode: "700001",
+    totalAmount: 199,
+    paymentGateway: "razorpay",
+    paymentStatus: "paid",
+    orderStatus: "delivered",
+    items: [
+      {
+        productId: prod!.id,
+        sku: prod!.sku,
+        title: prod!.title,
+        quantity: 1,
+        sellingPrice: 199,
+        mrp: 399,
+      },
+    ],
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  const ticket = await ReturnsService.create({
+    orderNumber: order.orderNumber,
+    customerName: "Refund Sync Buyer",
+    customerPhone: "9844455566",
+    reason: "wrong_item",
+    resolution: "refund",
+    comments: "Color mismatch, requesting full refund.",
+  });
+
+  const updated = await ReturnsService.updateStatus(ticket.id, "refunded", "UPI refund processed");
+  expect(updated).toBe(true);
+
+  const syncedOrder = await OrderService.getOrderByNumber(order.orderNumber);
+  expect(syncedOrder?.paymentStatus).toBe("refunded");
+
+  await OrderService.updateOrderStatus(order.id, "cancelled");
+});
+
+it("Backup Service Export", "Generate sanitized full store snapshot without exposing password hashes", async () => {
+  const snapshot = await BackupService.createSanitizedSnapshot();
+
+  expect(snapshot.metadata.version).toBe("1.0.0");
+  expect(snapshot.metadata.counts.products).toBeGreaterThan(0);
+  expect(Array.isArray(snapshot.data.products)).toBe(true);
+  expect(Array.isArray(snapshot.data.orders)).toBe(true);
+  expect(Array.isArray(snapshot.data.quotations)).toBe(true);
+  expect(Array.isArray(snapshot.data.coupons)).toBe(true);
+  expect(Array.isArray(snapshot.data.customers)).toBe(true);
+
+  const serializedData = JSON.stringify(snapshot.data);
+  expect(serializedData.includes("passwordHash")).toBe(false);
+  expect(serializedData.includes("$2b$")).toBe(false);
+  expect(serializedData.includes("$2a$")).toBe(false);
 });
 
 async function run() {

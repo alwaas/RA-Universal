@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { PaymentService } from "@/lib/services/payment.service";
+import { enforceRateLimit } from "@/lib/security/rateLimiter";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,9 @@ const createOrderSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, "razorpay_order_init", 25, 10 * 60 * 1000);
+  if (limited) return limited;
+
   try {
     const body = await request.json();
     const data = createOrderSchema.parse(body);

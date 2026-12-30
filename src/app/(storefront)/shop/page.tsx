@@ -58,6 +58,7 @@ function ShopContent() {
 
   // URL Query Sync
   const urlCategory = searchParams.get("category");
+  const urlBadge = searchParams.get("badge");
   const urlSearch = searchParams.get("search") || searchParams.get("q") || "";
 
   const [products, setProducts] = useState<Product[]>([]);
@@ -77,7 +78,7 @@ function ShopContent() {
   const [selectedFabric, setSelectedFabric] = useState("All Fabrics");
   const [selectedColor, setSelectedColor] = useState("All");
   const [inStockOnly, setInStockOnly] = useState(false);
-  const [selectedBadge, setSelectedBadge] = useState<string>("all");
+  const [selectedBadge, setSelectedBadge] = useState<string>(urlBadge || "all");
   const [sortBy, setSortBy] = useState<string>("featured");
 
   // Mobile Filter Drawer
@@ -106,12 +107,18 @@ function ShopContent() {
     loadProducts();
   }, []);
 
-  // Update selectedCategory when URL search param changes
+  // Update selectedCategory and selectedBadge when URL search params change
   useEffect(() => {
     if (urlCategory) {
       setSelectedCategory(normalizeCategory(urlCategory));
     }
   }, [urlCategory]);
+
+  useEffect(() => {
+    if (urlBadge) {
+      setSelectedBadge(urlBadge);
+    }
+  }, [urlBadge]);
 
   // Click outside search autocomplete listener
   useEffect(() => {
@@ -566,6 +573,19 @@ function ShopContent() {
                   onClick={() => setInStockOnly(false)}
                   aria-label="Clear in stock filter"
                   className="hover:text-neutral-900"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+
+            {selectedBadge !== "all" && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 text-amber-900 border border-amber-300 rounded text-[11px] font-medium">
+                <span>Tag: {selectedBadge}</span>
+                <button
+                  onClick={() => setSelectedBadge("all")}
+                  aria-label="Clear badge filter"
+                  className="hover:text-amber-700"
                 >
                   <X className="w-3 h-3" />
                 </button>

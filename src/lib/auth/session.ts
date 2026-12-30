@@ -85,3 +85,44 @@ export async function verifyJwtSession(
     return null;
   }
 }
+
+/**
+ * Creates a short-lived (15m) signed token strictly scoped for password reset.
+ */
+export async function createPasswordResetToken(
+  userId: string,
+  phone: string
+): Promise<string> {
+  return await new SignJWT({
+    userId,
+    phone,
+    purpose: "password_reset",
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("15m")
+    .sign(key);
+}
+
+/**
+ * Verifies a signed password reset token and ensures its purpose claim matches.
+ */
+export async function verifyPasswordResetToken(
+  token: string
+): Promise<{ userId: string; phone: string } | null> {
+  try {
+    const { payload } = await jwtVerify(token, key, {
+      algorithms: ["HS256"],
+    });
+    if (
+      payload.purpose !== "password_reset" ||
+      typeof payload.userId !== "string" ||
+      typeof payload.phone !== "string"
+    ) {
+      return null;
+    }
+    return { userId: payload.userId, phone: payload.phone };
+  } catch {
+    return null;
+  }
+}

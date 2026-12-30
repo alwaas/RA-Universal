@@ -28,6 +28,7 @@ import { formatINR } from "@/lib/formatters";
 import { Button } from "@/components/ui/Button";
 import { toast } from "@/lib/store/useToastStore";
 import type { UserAddress, Coupon, Order } from "@/types";
+import type { ShippingServiceabilityResult } from "@/lib/services/shipping.service";
 
 declare global {
   interface Window {
@@ -71,9 +72,41 @@ export default function CheckoutPage() {
     buyerGstin: "",
   });
 
-  // Dynamic Store Shipping Config
+  // Dynamic Store Shipping Config & Live Pincode Serviceability
   const [shippingThreshold, setShippingThreshold] = useState<number>(499);
   const [standardShippingFee, setStandardShippingFee] = useState<number>(49);
+  const [serviceability, setServiceability] = useState<ShippingServiceabilityResult | null>(null);
+  const [pincodeError, setPincodeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const clean = addressForm.pincode.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      setServiceability(null);
+      setPincodeError(null);
+      return;
+    }
+
+    let cancelled = false;
+    fetch(
+      `/api/shipping/serviceability?pincode=${encodeURIComponent(clean)}&cartTotal=${rawSellingPrice}`
+    )
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        if (json.success && json.data) {
+          setServiceability(json.data);
+          setPincodeError(null);
+        } else {
+          setServiceability(null);
+          setPincodeError(json.error?.message || "Invalid PIN code");
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [addressForm.pincode, rawSellingPrice]);
 
   // Coupon State
   const [couponInput, setCouponInput] = useState("");
@@ -743,6 +776,32 @@ export default function CheckoutPage() {
                       />
                     </div>
                   </div>
+
+                  {/* Live Courier ETA & Pincode Serviceability Readout */}
+                  {pincodeError && (
+                    <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-700 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+                      <span>{pincodeError}</span>
+                    </div>
+                  )}
+                  {serviceability && (
+                    <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Truck className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+                        <div>
+                          <span className="font-bold block">
+                            ETA: {serviceability.estimatedDeliveryLabel}
+                          </span>
+                          <span className="text-emerald-800">
+                            {serviceability.zoneName} &bull; {serviceability.recommendedCourier}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 bg-white border border-emerald-300 rounded text-emerald-800 self-start sm:self-auto">
+                        {serviceability.isFreeShipping ? "FREE Delivery" : `Shipping ₹${serviceability.shippingFee}`}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Optional B2B GST Input Tax Credit Block */}
                   <div className="bg-amber-50/60 border border-amber-200 rounded-lg p-3.5 space-y-3">
