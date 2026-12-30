@@ -17,6 +17,8 @@ import { NewsletterService } from "../services/newsletter.service";
 import { BackupService } from "../services/backup.service";
 import { OfferService } from "../services/offer.service";
 import { StockAlertService } from "../services/stockAlert.service";
+import { filterCatalogSuggestions } from "../search/catalogSearch";
+import { generateOrdersCsv, escapeCsvCell } from "../export/ordersCsv";
 import { checkRateLimit, resetRateLimit } from "../security/rateLimiter";
 import { getWholesaleUnitPrice, calculateGstBreakdown, getProductHSN } from "../pricing/wholesale";
 import { enquiryCreateSchema } from "../validation/enquiry.schema";
@@ -900,6 +902,75 @@ it("Back-In-Stock Alerts", "Register email/mobile waitlist, deduplicate, and not
 
   const countsAfter = StockAlertService.getPendingCountByProduct();
   expect(countsAfter[prodId] || 0).toBe(0);
+});
+
+it("Catalog Search Suggestions", "Rank exact SKU and title prefix matches first and exclude inactive items", async () => {
+  const { products } = await ProductService.getProducts({ limit: 50 });
+  expect(products.length).toBeGreaterThan(0);
+
+  const sample = products.find((p) => p.sku && p.status === "active") || products[0];
+  const skuHits = filterCatalogSuggestions(products, sample.sku || sample.title, 6);
+  expect(skuHits.length).toBeGreaterThan(0);
+  expect(skuHits[0].product.id).toBe(sample.id);
+
+  // Too short query returns empty
+  expect(filterCatalogSuggestions(products, "a", 6).length).toBe(0);
+
+  // Inactive items excluded
+  const inactiveTestList = [
+    { ...sample, id: "inactive-99", sku: "RA-INACT-99", title: "Hidden Silk Wrap", status: "inactive" as const },
+  ];
+  expect(filterCatalogSuggestions(inactiveTestList, "RA-INACT-99", 6).length).toBe(0);
+});
+
+it("Orders CSV Export & Injection Guard", "Generate RFC-4180 CSV with B2B GSTIN and neutralize spreadsheet formula injection", () => {
+  expect(escapeCsvCell("=CMD|'/C calc'!A0")).toBe("'=CMD|'/C calc'!A0");
+  expect(escapeCsvCell("+1+1")).toBe("'+1+1");
+  expect(escapeCsvCell("Flat 12, Silk Lane")).toBe("\"Flat 12, Silk Lane\"");
+
+  const csv = generateOrdersCsv([
+    {
+      id: "ord-csv-1",
+      orderNumber: "RA-ORD-CSV1",
+      customerName: "=SUM(1,2)",
+      customerPhone: "9876543210",
+      customerEmail: "buyer@example.com",
+      buyerBusinessName: "Asha Boutique, Pvt Ltd",
+      buyerGstin: "09AAAFR1234A1Z5",
+      shippingAddress: "Chowk Lane",
+      shippingCity: "Varanasi",
+      shippingState: "Uttar Pradesh",
+      shippingPincode: "221001",
+      totalAmount: 2500,
+      mrpTotal: 3000,
+      savingsTotal: 500,
+      shippingFee: 0,
+      paymentGateway: "razorpay",
+      paymentStatus: "paid",
+      orderStatus: "shipped",
+      trackingCourier: "Delhivery",
+      trackingNumber: "DLV991122",
+      items: [
+        {
+          productId: "p1",
+          sku: "RA-DUP-01",
+          title: "Banarasi Dupatta",
+          colorName: "Crimson",
+          quantity: 2,
+          sellingPrice: 1250,
+          mrp: 1500,
+        },
+      ],
+      createdAt: "2026-12-30T10:00:00.000Z",
+      updatedAt: "2026-12-30T10:00:00.000Z",
+    },
+  ]);
+
+  expect(csv.includes("RA-ORD-CSV1")).toBe(true);
+  expect(csv.includes("09AAAFR1234A1Z5")).toBe(true);
+  expect(csv.includes("'=SUM(1,2)")).toBe(true);
+  expect(csv.includes("\"Asha Boutique, Pvt Ltd\"")).toBe(true);
+  expect(csv.includes("DLV991122")).toBe(true);
 });
 
 async function run() {

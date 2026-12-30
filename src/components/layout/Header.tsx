@@ -1,14 +1,24 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import { ShoppingBag, User, Menu, X, Search, ShieldCheck, Heart, Truck, ChevronDown } from "lucide-react";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { ShoppingBag, User, Menu, X, Search, ShieldCheck, Heart, Truck, ChevronDown, ArrowRight } from "lucide-react";
 import { useCartStore } from "@/lib/store/useCartStore";
 import { useWishlistStore } from "@/lib/store/useWishlistStore";
-import type { SessionUser } from "@/types";
+import { filterCatalogSuggestions } from "@/lib/search/catalogSearch";
+import { formatINR } from "@/lib/formatters";
+import type { Product, SessionUser } from "@/types";
 
 export const Header: React.FC = () => {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const openCart = useCartStore((state) => state.openCart);
@@ -27,6 +37,44 @@ export const Header: React.FC = () => {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const focusTimer = setTimeout(() => searchInputRef.current?.focus(), 40);
+    if (catalogProducts.length === 0) {
+      setIsLoadingCatalog(true);
+      fetch("/api/products?limit=150&status=active")
+        .then((res) => res.json())
+        .then((json) => {
+          if (json.success && Array.isArray(json.data)) {
+            setCatalogProducts(json.data);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setIsLoadingCatalog(false));
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSearchOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [searchOpen, catalogProducts.length]);
+
+  const searchHits = useMemo(
+    () => filterCatalogSuggestions(catalogProducts, searchQuery, 6),
+    [catalogProducts, searchQuery]
+  );
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    setSearchOpen(false);
+    router.push(trimmed ? `/shop?search=${encodeURIComponent(trimmed)}` : "/shop");
+  };
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b border-neutral-200">
@@ -136,13 +184,17 @@ export const Header: React.FC = () => {
 
         {/* Right: Actions (Search, Wishlist, Account, Cart) */}
         <div className="flex items-center space-x-1 sm:space-x-2">
-          <Link
-            href="/shop"
-            aria-label="Search collection"
-            className="p-2 text-neutral-600 hover:text-brand-primary transition-colors rounded-full hover:bg-neutral-100"
+          <button
+            type="button"
+            onClick={() => setSearchOpen((prev) => !prev)}
+            aria-label="Toggle product search"
+            aria-expanded={searchOpen}
+            className={`p-2 transition-colors rounded-full hover:bg-neutral-100 ${
+              searchOpen ? "text-brand-primary bg-neutral-100" : "text-neutral-600 hover:text-brand-primary"
+            }`}
           >
-            <Search className="w-5 h-5" />
-          </Link>
+            {searchOpen ? <X className="w-5 h-5" /> : <Search className="w-5 h-5" />}
+          </button>
 
           {/* Wishlist Icon */}
           <Link
@@ -198,6 +250,120 @@ export const Header: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Live Auto-Suggest Search Overlay */}
+      {searchOpen && (
+        <div className="border-t border-neutral-200 bg-white shadow-lg px-4 sm:px-6 lg:px-8 py-4">
+          <div className="max-w-3xl mx-auto space-y-3">
+            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search silk dupattas, Bengal gamcha, fabric, or SKU (e.g. RA-GAM-001)..."
+                  aria-label="Search handloom catalogue"
+                  className="w-full h-10 pl-9 pr-8 text-xs sm:text-sm bg-neutral-50 border border-neutral-300 rounded-[8px] focus:outline-none focus:border-brand-primary focus:bg-white"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search query"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                className="px-4 h-10 bg-brand-primary hover:bg-brand-primary-hover text-white text-xs font-bold rounded-[8px] transition-colors flex-shrink-0"
+              >
+                Search
+              </button>
+            </form>
+
+            {searchQuery.trim().length >= 2 && (
+              <div className="border border-neutral-200 rounded-[8px] divide-y divide-neutral-100 bg-white overflow-hidden">
+                {isLoadingCatalog ? (
+                  <div className="p-4 text-xs text-neutral-500">Searching catalogue...</div>
+                ) : searchHits.length === 0 ? (
+                  <div className="p-4 flex items-center justify-between text-xs text-neutral-600">
+                    <span>No instant matches for &quot;{searchQuery}&quot;.</span>
+                    <Link
+                      href={`/shop?search=${encodeURIComponent(searchQuery.trim())}`}
+                      onClick={() => setSearchOpen(false)}
+                      className="font-bold text-brand-primary hover:underline"
+                    >
+                      Browse Full Shop &rarr;
+                    </Link>
+                  </div>
+                ) : (
+                  <>
+                    {searchHits.map(({ product }) => {
+                      const img =
+                        product.images.find((i) => i.isPrimary)?.imageUrl ||
+                        product.images[0]?.imageUrl ||
+                        "/placeholder.png";
+                      return (
+                        <Link
+                          key={product.id}
+                          href={`/product/${product.slug}`}
+                          onClick={() => setSearchOpen(false)}
+                          className="flex items-center justify-between gap-3 p-2.5 hover:bg-neutral-50 transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-12 relative rounded overflow-hidden bg-neutral-100 flex-shrink-0">
+                              <Image src={img} alt={product.title} fill className="object-cover" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-neutral-900 truncate">
+                                {product.title}
+                              </p>
+                              <div className="flex items-center gap-2 text-[10px] text-neutral-500">
+                                {product.sku && (
+                                  <span className="font-mono font-semibold text-neutral-700">
+                                    {product.sku}
+                                  </span>
+                                )}
+                                <span>{product.fabric}</span>
+                                {product.stockCount <= 0 && (
+                                  <span className="text-rose-600 font-bold">Out of Stock</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <span className="font-mono font-bold text-xs text-neutral-900 block">
+                              {formatINR(product.sellingPrice)}
+                            </span>
+                            {product.discountPercentage > 0 && (
+                              <span className="text-[10px] font-bold text-emerald-700">
+                                {product.discountPercentage}% OFF
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      );
+                    })}
+                    <Link
+                      href={`/shop?search=${encodeURIComponent(searchQuery.trim())}`}
+                      onClick={() => setSearchOpen(false)}
+                      className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold text-brand-primary bg-neutral-50 hover:bg-neutral-100 transition-colors"
+                    >
+                      <span>View all matches for &quot;{searchQuery.trim()}&quot;</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Mobile Menu Flyout */}
       {mobileMenuOpen && (

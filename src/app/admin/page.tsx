@@ -55,6 +55,7 @@ import { AdminSettingsTab } from "@/components/admin/AdminSettingsTab";
 import { AdminQuotationsTab } from "@/components/admin/AdminQuotationsTab";
 import { toast } from "@/lib/store/useToastStore";
 import { formatINR } from "@/lib/formatters";
+import { generateOrdersCsv } from "@/lib/export/ordersCsv";
 import { CATEGORIES, getCategoryDefinition, normalizeCategory } from "@/lib/constants/categories";
 import type { Product, ProductCategory, BadgeColor, Order, OrderStatus, CustomerProfile, Coupon } from "@/types";
 
@@ -628,6 +629,28 @@ function AdminDashboardContent() {
     }
     setOrdersToPrint(selected);
     setIsInvoiceModalOpen(true);
+  };
+
+  const handleExportOrdersCsv = () => {
+    const targetOrders =
+      selectedOrderIds.size > 0
+        ? filteredOrders.filter((o) => selectedOrderIds.has(o.id))
+        : filteredOrders;
+    if (targetOrders.length === 0) {
+      toast.warning("No orders match the current filter to export.");
+      return;
+    }
+    const csvContent = generateOrdersCsv(targetOrders);
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `ra-universal-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${targetOrders.length} order(s) to CSV!`);
   };
 
   const filteredOrders = orders.filter((order) => {
@@ -2685,6 +2708,19 @@ function AdminDashboardContent() {
                 >
                   <Printer className="w-4 h-4" />
                   <span>Print Selected Invoices ({selectedOrderIds.size})</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleExportOrdersCsv}
+                  className="flex items-center gap-1.5 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    Export CSV ({selectedOrderIds.size > 0 ? selectedOrderIds.size : filteredOrders.length})
+                  </span>
                 </Button>
 
                 <Button

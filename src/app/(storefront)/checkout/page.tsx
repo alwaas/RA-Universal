@@ -56,6 +56,8 @@ export default function CheckoutPage() {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Address State
+  const [isAuthenticatedUser, setIsAuthenticatedUser] = useState(false);
+  const [saveNewAddress, setSaveNewAddress] = useState(true);
   const [savedAddresses, setSavedAddresses] = useState<UserAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>("new");
   const [addressForm, setAddressForm] = useState({
@@ -139,6 +141,16 @@ export default function CheckoutPage() {
           if (typeof json.data.shippingFee === "number") {
             setStandardShippingFee(json.data.shippingFee);
           }
+        }
+      })
+      .catch(() => {});
+
+    // 0. Check authenticated session for address book auto-save
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && json?.data?.user) {
+          setIsAuthenticatedUser(true);
         }
       })
       .catch(() => {});
@@ -268,11 +280,39 @@ export default function CheckoutPage() {
     return true;
   };
 
-  const handleProceedToReview = () => {
-    if (validateAddressStep()) {
-      setCurrentStep(2);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+  const handleProceedToReview = async () => {
+    if (!validateAddressStep()) return;
+
+    if (isAuthenticatedUser && saveNewAddress && selectedAddressId === "new") {
+      try {
+        const res = await fetch("/api/account/addresses", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: addressForm.name.trim(),
+            phone: addressForm.phone.replace(/[^0-9]/g, "").slice(-10),
+            street: addressForm.street.trim(),
+            landmark: addressForm.landmark.trim() || null,
+            city: addressForm.city.trim(),
+            state: addressForm.state.trim(),
+            pincode: addressForm.pincode.trim(),
+            type: addressForm.hasGst ? "work" : "home",
+            isDefault: savedAddresses.length === 0,
+          }),
+        });
+        const json = await res.json();
+        if (res.ok && json.success && json.data?.id) {
+          setSavedAddresses((prev) => [json.data, ...prev]);
+          setSelectedAddressId(json.data.id);
+          toast.success("Delivery address saved to your account book.");
+        }
+      } catch {
+        // Non-blocking: proceed to checkout review even if save fails
+      }
     }
+
+    setCurrentStep(2);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleProceedToPayment = () => {
@@ -860,6 +900,18 @@ export default function CheckoutPage() {
                       </div>
                     )}
                   </div>
+
+                  {isAuthenticatedUser && selectedAddressId === "new" && (
+                    <label className="flex items-center gap-2 text-xs text-neutral-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={saveNewAddress}
+                        onChange={(e) => setSaveNewAddress(e.target.checked)}
+                        className="w-4 h-4 rounded border-neutral-300 text-brand-primary focus:ring-brand-primary"
+                      />
+                      <span>Save this delivery address to my account for faster repeat orders</span>
+                    </label>
+                  )}
 
                   <div className="pt-4 flex justify-end">
                     <Button
